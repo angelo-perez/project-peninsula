@@ -16,6 +16,10 @@ dotnet_sort_system_directives_first = true
 csharp_style_var_for_built_in_types = true:suggestion
 csharp_style_var_when_type_is_apparent = true:suggestion
 
+[tests/**.cs]
+# Descriptive snake_case test names are intentional.
+dotnet_diagnostic.CA1707.severity = none
+
 [*.{csproj,props,targets,xaml,manifest}]
 indent_size = 2
 
