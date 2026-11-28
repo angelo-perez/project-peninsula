@@ -1,0 +1,48 @@
+# Roadmap
+
+Legend: ✅ done, 🔨 scaffolded, ⬜ not started, 💡 idea to decide on
+
+## Milestone 0: Scaffold
+
+- ✅ Repository, solution, CI, editor settings
+- ✅ Core: bridge router, settings store, widget catalog, platform interfaces
+- ✅ UI: island state machine (tucked, compact, expanded), Clock widget, mock bridge
+- 🔨 Windows host: transparent topmost window, tray icon, autostart, fullscreen detection (needs first Windows build)
+- ⬜ First run on Windows; confirm transparent rendering and click behavior
+
+## Milestone 1: Parity with the product that inspired it
+
+| Widget / feature | Needs | Status |
+| --- | --- | --- |
+| Clock + world clocks | none | 🔨 clock done, world clocks ⬜ |
+| Now Playing | `IMediaSessionService` via `GlobalSystemMediaTransportControlsSessionManager` | ⬜ |
+| Focus timer | none (Core timer + UI) | ⬜ |
+| Notes scratchpad (autosave) | local file store | ⬜ |
+| Inbox (Windows notifications) | `INotificationFeed` via `UserNotificationListener` | ⬜ |
+| Clipboard history | `IClipboardHistoryService` via clipboard format listener | ⬜ |
+| Per-app volume mixer | `IAudioMixerService` via Core Audio (WASAPI sessions) | ⬜ |
+| Hide over fullscreen, peek for important items | `IFullscreenMonitor` | 🔨 |
+| Start with Windows | `IAutostartService` | 🔨 |
+| Developer/AI-assistant widget | to design | ⬜ |
+| Settings screen (enable, disable, reorder widgets) | UI | ⬜ |
+| Installer and updates (MSIX or similar) | packaging | ⬜ |
+| Performance budget: under 0.1% CPU idle, under 70 MB memory | measurement script in CI or a doc | ⬜ |
+
+## Milestone 2: Your improvements
+
+Add your own here. Some starting points to react to:
+
+- 💡 Widget plugin system so third parties (or you) can add widgets without touching Core
+- 💡 Themes and per-widget layout; light, dark and accent-aware
+- 💡 Multi-monitor support: choose the display, or one island per display
+- 💡 Calendar and next-meeting widget, with a join-meeting button
+- 💡 Quick actions and a command palette opened by a global hotkey
+- 💡 Notification rules: per-app filters, priority, do-not-disturb schedules
+- 💡 Clipboard upgrades: pinned items, search, image support, sensitive-data exclusion
+- 💡 Battery, network and system-stats widgets
+- 💡 Export/import of settings
+
+## Milestone 3: Porting
+
+- ⬜ Extract any remaining Windows assumptions from Core
+- ⬜ macOS host (notch-aware) implementing the platform interfaces

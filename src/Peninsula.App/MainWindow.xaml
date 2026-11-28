@@ -1,0 +1,16 @@
+<Window x:Class="Peninsula.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+        Title="Peninsula"
+        Width="360" Height="64"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        Topmost="True">
+    <!-- The composition control (not the plain WebView2 control) is required to render over a transparent window. -->
+    <wv2:WebView2CompositionControl x:Name="WebView" />
+</Window>

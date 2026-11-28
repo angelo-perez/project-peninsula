@@ -1,0 +1,89 @@
+import { describe, expect, it } from 'vitest';
+import { createBridge, createMockBridge, type WebViewHost } from './bridge';
+
+/** A fake WebView2 host that lets a test play the native side. */
+function fakeHost() {
+  const sent: unknown[] = [];
+  let deliver: (data: unknown) => void = () => {};
+  const host: WebViewHost = {
+    postMessage: (m) => sent.push(m),
+    addEventListener: (_type, listener) => {
+      deliver = (data) => listener({ data });
+    },
+  };
+  return { host, sent, deliver: (data: unknown) => deliver(data) };
+}
+
+describe('createBridge', () => {
+  it('resolves a request with the matching response payload', async () => {
+    const { host, sent, deliver } = fakeHost();
+    const bridge = createBridge(host);
+
+    const promise = bridge.request<{ ok: boolean }>('settings.get');
+    const { id } = sent[0] as { id: string };
+    deliver({ id, kind: 'response', channel: 'settings.get', payload: { ok: true } });
+
+    await expect(promise).resolves.toEqual({ ok: true });
+  });
+
+  it('rejects when the host answers with an error', async () => {
+    const { host, sent, deliver } = fakeHost();
+    const promise = createBridge(host).request('x');
+    const { id } = sent[0] as { id: string };
+    deliver({ id, kind: 'response', channel: 'x', error: 'kaboom' });
+
+    await expect(promise).rejects.toThrow('kaboom');
+  });
+
+  it('keeps concurrent requests apart by id', async () => {
+    const { host, sent, deliver } = fakeHost();
+    const bridge = createBridge(host);
+
+    const a = bridge.request('a');
+    const b = bridge.request('b');
+    const [first, second] = sent as { id: string }[];
+    deliver({ id: second!.id, kind: 'response', channel: 'b', payload: 'B' });
+    deliver({ id: first!.id, kind: 'response', channel: 'a', payload: 'A' });
+
+    await expect(Promise.all([a, b])).resolves.toEqual(['A', 'B']);
+  });
+
+  it('times out when the host never answers', async () => {
+    const { host } = fakeHost();
+    await expect(createBridge(host, 10).request('slow')).rejects.toThrow('timed out');
+  });
+
+  it('delivers events to subscribers until they unsubscribe', () => {
+    const { host, deliver } = fakeHost();
+    const bridge = createBridge(host);
+    const seen: unknown[] = [];
+
+    const off = bridge.on('host.fullscreenChanged', (p) => seen.push(p));
+    deliver({ kind: 'event', channel: 'host.fullscreenChanged', payload: { active: true } });
+    off();
+    deliver({ kind: 'event', channel: 'host.fullscreenChanged', payload: { active: false } });
+
+    expect(seen).toEqual([{ active: true }]);
+  });
+
+  it('ignores junk messages', () => {
+    const { host, deliver } = fakeHost();
+    createBridge(host);
+    expect(() => {
+      deliver(null);
+      deliver('hello');
+      deliver({ kind: 'response', id: 'unknown' });
+    }).not.toThrow();
+  });
+});
+
+describe('createMockBridge', () => {
+  it('answers the channels the island needs on startup', async () => {
+    const settings = await createMockBridge().request<{ enabledWidgets: string[] }>('settings.get');
+    expect(settings.enabledWidgets).toContain('clock');
+  });
+
+  it('rejects unknown channels', async () => {
+    await expect(createMockBridge().request('nope')).rejects.toThrow('nope');
+  });
+});

@@ -1,0 +1,19 @@
+{
+  "name": "peninsula-ui",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "The island UI for Project: Peninsula, hosted inside WebView2.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  }
+}
