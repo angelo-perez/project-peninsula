@@ -1,0 +1,29 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      // Builds the UI and host, then runs the island with the bundled UI. Shift+F5 stops it.
+      "name": "Peninsula",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build: all",
+      "program": "${workspaceFolder}/src/Peninsula.App/bin/Debug/net10.0-windows10.0.19041.0/Peninsula.exe",
+      "cwd": "${workspaceFolder}/src/Peninsula.App",
+      "console": "internalConsole",
+      "stopAtEntry": false
+    },
+    {
+      // Hot-reload UI: starts the Vite dev server and points the host at it.
+      // The Vite server keeps running after you stop debugging; close its terminal (or Ctrl+C) to end it.
+      "name": "Peninsula (Vite dev server)",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "dev: start",
+      "program": "${workspaceFolder}/src/Peninsula.App/bin/Debug/net10.0-windows10.0.19041.0/Peninsula.exe",
+      "cwd": "${workspaceFolder}/src/Peninsula.App",
+      "env": { "PENINSULA_UI_URL": "http://localhost:5173/" },
+      "console": "internalConsole",
+      "stopAtEntry": false
+    }
+  ]
+}

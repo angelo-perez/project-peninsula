@@ -1,0 +1,72 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "ui: build",
+      "type": "process",
+      "command": "npm.cmd",
+      "args": ["run", "build"],
+      "options": { "cwd": "${workspaceFolder}/ui" },
+      "problemMatcher": "$tsc",
+      "presentation": { "reveal": "silent", "panel": "shared" }
+    },
+    {
+      "label": "dotnet: build",
+      "type": "process",
+      "command": "dotnet",
+      "args": ["build", "${workspaceFolder}/src/Peninsula.App/Peninsula.App.csproj", "--nologo", "-v", "q"],
+      "problemMatcher": "$msCompile",
+      "presentation": { "reveal": "silent", "panel": "shared" }
+    },
+    {
+      // Builds the UI first so ui/dist is copied next to the exe, then the host.
+      "label": "build: all",
+      "dependsOn": ["ui: build", "dotnet: build"],
+      "dependsOrder": "sequence",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": []
+    },
+    {
+      // Long-running Vite server with hot reload. Becomes "ready" once Vite prints its URL.
+      "label": "ui: dev server",
+      "type": "process",
+      "command": "npm.cmd",
+      "args": ["run", "dev"],
+      "options": { "cwd": "${workspaceFolder}/ui" },
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "vite",
+        "pattern": { "regexp": "^$" },
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "VITE v",
+          "endsPattern": "Local:\\s+http://localhost:\\d+"
+        }
+      },
+      "presentation": { "reveal": "silent", "panel": "dedicated" }
+    },
+    {
+      // Used by the "Peninsula (Vite dev server)" launch config.
+      "label": "dev: start",
+      "dependsOn": ["ui: dev server", "dotnet: build"],
+      "problemMatcher": []
+    },
+    {
+      "label": "dotnet: test",
+      "type": "process",
+      "command": "dotnet",
+      "args": ["test", "--nologo"],
+      "group": { "kind": "test", "isDefault": true },
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "ui: test",
+      "type": "process",
+      "command": "npm.cmd",
+      "args": ["test"],
+      "options": { "cwd": "${workspaceFolder}/ui" },
+      "group": "test",
+      "problemMatcher": []
+    }
+  ]
+}
