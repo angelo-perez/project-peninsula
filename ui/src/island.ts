@@ -31,8 +31,14 @@ export class Island {
     this.pill.append(this.compactEl, this.expandedEl);
     this.root.replaceChildren(this.pill);
 
-    this.pill.addEventListener('mouseenter', () => this.hover(true));
+    this.pill.addEventListener('mouseenter', () => {
+      this.hover(true);
+      // WebView2 doesn't reliably deliver `mouseleave` when the pointer exits the native window,
+      // so the host watches the cursor for us and replies with `host.pointerLeft`.
+      this.bridge.request('island.watchPointer').catch(() => {});
+    });
     this.pill.addEventListener('mouseleave', () => this.hover(false));
+    this.bridge.on('host.pointerLeft', () => this.hover(false));
     this.bridge.on('host.fullscreenChanged', (payload) => {
       this.fullscreen = (payload as { active?: boolean } | undefined)?.active === true;
       void this.go(this.fullscreen && this.hideOnFullscreen ? 'tucked' : 'compact');

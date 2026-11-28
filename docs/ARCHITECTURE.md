@@ -56,7 +56,9 @@ defined in `BridgeMessage.cs` and mirrored in `ui/src/bridge.ts`. Channels so fa
 | `widgets.list` | request | Widgets the host knows about |
 | `settings.get` / `settings.update` | request | Read and write user settings |
 | `island.setSize` | request | Resize the native window to fit the island |
+| `island.watchPointer` | request | Ask the host to watch the cursor while the island is hovered (WebView2 does not reliably fire `mouseleave` when the pointer exits the window) |
 | `host.fullscreenChanged` | event | A fullscreen app started or stopped |
+| `host.pointerLeft` | event | The cursor left the island window after `island.watchPointer` |
 
 When the UI runs outside WebView2 it uses a mock bridge, so UI work does not need the host.
 

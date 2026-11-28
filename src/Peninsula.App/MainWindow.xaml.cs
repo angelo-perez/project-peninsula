@@ -2,6 +2,7 @@ using System.IO;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 using Peninsula.Core;
 using Peninsula.Core.Bridge;
@@ -20,6 +21,7 @@ public partial class MainWindow : Window
 
     private readonly PeninsulaApp _core;
     private readonly IFullscreenMonitor _fullscreen;
+    private readonly DispatcherTimer _pointerWatch = new() { Interval = TimeSpan.FromMilliseconds(50) };
 
     public MainWindow(PeninsulaApp core, IFullscreenMonitor fullscreen)
     {
@@ -30,6 +32,8 @@ public partial class MainWindow : Window
 
         // Window-specific handlers live here because they need the window; everything else is in Core.
         _core.Router.Register("island.setSize", SetSize);
+        _core.Router.Register("island.watchPointer", WatchPointer);
+        _pointerWatch.Tick += OnPointerWatchTick;
 
         SourceInitialized += OnSourceInitialized;
         Loaded += async (_, _) => await InitializeWebViewAsync();
@@ -63,6 +67,37 @@ public partial class MainWindow : Window
         Height = Math.Clamp(size.GetProperty("height").GetDouble(), 24, 700);
         PositionAtTopCenter();
         return null;
+    }
+
+    /// <summary>
+    /// WebView2 does not reliably report the pointer leaving this non-activating window, so the page
+    /// asks us to watch the cursor while it is hovered. Polling only runs while hovered, so idle cost is zero.
+    /// </summary>
+    private object? WatchPointer(JsonElement? payload)
+    {
+        _pointerWatch.Start();
+        return null;
+    }
+
+    private void OnPointerWatchTick(object? sender, EventArgs e)
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == 0
+            || !NativeMethods.GetCursorPos(out var cursor)
+            || !NativeMethods.GetWindowRect(hwnd, out var rect))
+        {
+            return;
+        }
+
+        var inside = cursor.X >= rect.Left && cursor.X < rect.Right
+            && cursor.Y >= rect.Top && cursor.Y < rect.Bottom;
+        if (inside)
+        {
+            return;
+        }
+
+        _pointerWatch.Stop();
+        WebView.CoreWebView2?.PostWebMessageAsJson(BridgeRouter.CreateEvent("host.pointerLeft", null));
     }
 
     private async Task InitializeWebViewAsync()
