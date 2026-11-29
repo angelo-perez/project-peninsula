@@ -116,7 +116,7 @@ session Windows calls current. Core owns the shape (`MediaState`, `MediaBridge`)
 The compact island used to be hard-wired to the first widget (the clock). Now a widget can claim it while
 it is active: `Widget.compact = { priority, size, observe }`, and the island picks the highest-priority
 active widget (`pickCompact`), falling back to the first widget. Now Playing claims it (priority 10, a
-300x48 player pill: spinning disc with a progress ring, scrolling title, equalizer) while a session is
+240x38 player pill: spinning disc with a progress ring, scrolling title, equalizer) while a session is
 playing, or paused for less than two minutes; after that the clock pill returns.
 
 - The pill grows and shrinks between owners with the normal CSS transition; the old view fades out first and

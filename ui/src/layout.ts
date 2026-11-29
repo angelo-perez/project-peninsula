@@ -8,7 +8,7 @@ export type IslandState = 'tucked' | 'compact' | 'expanded';
 
 export const SIZES: Record<IslandState, Size> = {
   tucked: { width: 120, height: 4 },
-  compact: { width: 180, height: 40 },
+  compact: { width: 164, height: 32 },
   expanded: { width: 400, height: 150 },
 };
 

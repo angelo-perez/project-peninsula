@@ -55,7 +55,7 @@ export function marqueeSpec(textWidth: number, boxWidth: number): { shift: numbe
 }
 
 /** Size of the compact player pill. Keep in sync with `.npc` in styles.css. */
-const COMPACT_PLAYER_SIZE = { width: 300, height: 48 } as const;
+const COMPACT_PLAYER_SIZE = { width: 240, height: 38 } as const;
 
 const ICONS = {
   previous: 'M6 6h2v12H6zM9.5 12l8.5 6V6z',
