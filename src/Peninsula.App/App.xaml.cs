@@ -16,6 +16,7 @@ public partial class App : Application
     private MainWindow? _window;
     private WindowsMouseHook? _mouse;
     private WindowsHotkeyService? _hotkey;
+    private WindowsMediaSessionService? _media;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -37,9 +38,11 @@ public partial class App : Application
         // A tiny file read once at startup; Task.Run keeps it off the WPF synchronization context.
         var settings = Task.Run(() => _settings.LoadAsync()).GetAwaiter().GetResult();
 
-        var core = new PeninsulaApp(_settings, new WindowsAutostartService());
+        _media = new WindowsMediaSessionService();
+        var core = new PeninsulaApp(_settings, new WindowsAutostartService(), _media);
         _window = new MainWindow(core, _fullscreen);
         _window.Show();
+        _ = StartMediaAsync();
 
         // The hook must be installed on this (UI) thread: it needs this thread's message loop.
         _mouse = new WindowsMouseHook(_window.GetScreenBounds);
@@ -55,11 +58,27 @@ public partial class App : Application
     {
         _hotkey?.Dispose();
         _mouse?.Dispose();
+        _media?.Dispose();
         _tray?.Dispose();
         _fullscreen?.Dispose();
         _settings?.Dispose();
         _singleInstance?.Dispose();
         base.OnExit(e);
+    }
+
+    /// <summary>Connects to Windows media sessions. A failure only means the Now Playing widget stays empty.</summary>
+    private async Task StartMediaAsync()
+    {
+        try
+        {
+            await _media!.StartAsync();
+        }
+#pragma warning disable CA1031 // The island must keep running without media access.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            System.Diagnostics.Debug.WriteLine($"Media sessions unavailable: {ex}");
+        }
     }
 
     private void RegisterToggleHotkey(string text)

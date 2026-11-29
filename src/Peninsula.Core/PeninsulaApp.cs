@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
 using Peninsula.Core.Bridge;
+using Peninsula.Core.Media;
 using Peninsula.Core.Platform;
 using Peninsula.Core.Settings;
 using Peninsula.Core.Widgets;
@@ -13,12 +14,15 @@ namespace Peninsula.Core;
 /// </summary>
 public sealed class PeninsulaApp
 {
-    public PeninsulaApp(ISettingsStore settingsStore, IAutostartService autostart)
+    /// <param name="media">The platform's media session service; omitted means nothing is ever playing.</param>
+    public PeninsulaApp(ISettingsStore settingsStore, IAutostartService autostart, IMediaSessionService? media = null)
     {
         ArgumentNullException.ThrowIfNull(settingsStore);
         ArgumentNullException.ThrowIfNull(autostart);
 
+        Media = media ?? new NullMediaSessionService();
         Router = new BridgeRouter();
+        MediaBridge.Register(Router, Media);
 
         Router.Register("app.getInfo", _ => new
         {
@@ -51,4 +55,7 @@ public sealed class PeninsulaApp
     }
 
     public BridgeRouter Router { get; }
+
+    /// <summary>The host listens to <see cref="IMediaSessionService.Changed"/> and posts <c>media.changed</c> events.</summary>
+    public IMediaSessionService Media { get; }
 }

@@ -82,10 +82,35 @@ export function createBridge(host: WebViewHost, timeoutMs = REQUEST_TIMEOUT_MS):
  * built and styled without the native host. Mirrors the host's channels with canned data.
  */
 export function createMockBridge(): Bridge {
+  // A fake track so the Now Playing widget can be styled in a browser; play/pause flips it.
+  const track = {
+    title: 'Midnight City',
+    artist: 'M83',
+    sourceApp: 'Spotify',
+    isPlaying: true,
+    positionSeconds: 62,
+    durationSeconds: 244,
+    canGoNext: true,
+    canGoPrevious: true,
+  };
   const handlers: Record<string, (payload: unknown) => unknown> = {
     'app.getInfo': () => ({ name: 'Peninsula (browser mock)', version: '0.0.0-dev' }),
-    'widgets.list': () => [{ id: 'clock', displayName: 'Clock', defaultEnabled: true }],
-    'settings.get': () => ({ enabledWidgets: ['clock'], startWithWindows: false, hideOnFullscreen: true }),
+    'widgets.list': () => [
+      { id: 'clock', displayName: 'Clock', defaultEnabled: true },
+      { id: 'nowplaying', displayName: 'Now Playing', defaultEnabled: true },
+    ],
+    'settings.get': () => ({
+      enabledWidgets: ['clock', 'nowplaying'],
+      startWithWindows: false,
+      hideOnFullscreen: true,
+    }),
+    'media.getState': () => track,
+    'media.playPause': () => {
+      track.isPlaying = !track.isPlaying;
+      return null;
+    },
+    'media.next': () => null,
+    'media.previous': () => null,
     'settings.update': (payload) => payload,
     'island.setSize': () => null,
     'island.setInteractive': () => null,

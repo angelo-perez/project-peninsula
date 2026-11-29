@@ -7,6 +7,7 @@ using Microsoft.Web.WebView2.Core;
 using Peninsula.Core;
 using Peninsula.Core.Bridge;
 using Peninsula.Core.Input;
+using Peninsula.Core.Media;
 using Peninsula.Core.Platform;
 
 namespace Peninsula.App;
@@ -40,8 +41,17 @@ public partial class MainWindow : Window
 
         SourceInitialized += OnSourceInitialized;
         Loaded += async (_, _) => await InitializeWebViewAsync();
-        Closed += (_, _) => _fullscreen.FullscreenChanged -= OnFullscreenChanged;
+        _core.Media.Changed += OnMediaChanged;
+        Closed += (_, _) =>
+        {
+            _fullscreen.FullscreenChanged -= OnFullscreenChanged;
+            _core.Media.Changed -= OnMediaChanged;
+        };
     }
+
+    /// <summary>Raised on a thread-pool thread by the media service; the web message must go out on the UI thread.</summary>
+    private void OnMediaChanged(object? sender, MediaState? state) =>
+        Dispatcher.InvokeAsync(() => WebView.CoreWebView2?.PostWebMessageAsJson(MediaBridge.CreateChangedEvent(state)));
 
     private void OnSourceInitialized(object? sender, EventArgs e)
     {

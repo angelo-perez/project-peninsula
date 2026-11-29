@@ -26,10 +26,11 @@ Read `docs/ARCHITECTURE.md` (decisions, bridge channels, risks) and `docs/ROADMA
 
 ## Current state
 
-- Everything builds on Windows: `dotnet build` has 0 errors and one warning (CA1001 in `App`), 43 .NET tests and 12 UI tests pass.
+- Everything builds on Windows: `dotnet build` has 0 errors and one warning (CA1001 in `App`), 58 .NET tests and 24 UI tests pass.
 - The island runs: transparent glass pill with the Clock widget. It is click-through; **middle click** on it expands or collapses it, a click elsewhere dismisses it, `Win+Alt+P` (setting `toggleHotkey`) or the tray item hides and shows it. See ARCHITECTURE.md ADR-7.
-- Only the Clock widget exists. Settings persist to `%APPDATA%\Peninsula\settings.json` but have no UI.
-- Written but not yet confirmed by hand: autostart, fullscreen tucking, the hotkey and mouse hook.
+- Widgets: Clock and Now Playing (SMTC, ADR-8). Settings persist to `%APPDATA%\Peninsula\settings.json` but have no UI; an existing settings file will not list new widgets until `enabledWidgets` is edited.
+- Written but not yet confirmed by hand on Windows: Now Playing, autostart, fullscreen tucking, the hotkey and mouse hook.
+- Quit other overlay apps (Navisle) when testing: they sit in the same spot and catch the clicks.
 - `Directory.Packages.props` has a floating `Microsoft.Web.WebView2` version; pin it.
 - `TreatWarningsAsErrors` is off in the two Windows projects (one CA1001 warning left in `App`); fix it and remove that line.
 - VS Code: F5 uses `.vscode/launch.json`; npm tasks call `npm.cmd` because PowerShell's default policy blocks `npm.ps1`.
@@ -44,5 +45,5 @@ Read `docs/ARCHITECTURE.md` (decisions, bridge channels, risks) and `docs/ROADMA
 
 ## Suggested next step
 
-Build the Now Playing widget end to end
-(`IMediaSessionService` via `GlobalSystemMediaTransportControlsSessionManager`, a bridge channel, a UI widget, tests).
+Confirm Now Playing by hand, then pick the next widget from ROADMAP.md (Focus timer needs no platform work).
+A settings screen is also due: widget order/enable and the hotkey are only editable in `settings.json`.

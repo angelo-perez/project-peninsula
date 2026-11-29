@@ -57,6 +57,9 @@ defined in `BridgeMessage.cs` and mirrored in `ui/src/bridge.ts`. Channels so fa
 | `settings.get` / `settings.update` | request | Read and write user settings |
 | `island.setSize` | request | Resize the native window to fit the island |
 | `island.setInteractive` | request | `{ interactive }`: accept real clicks (expanded) or be click-through (compact, tucked) |
+| `media.getState` | request | Current track (no payload when nothing is playing) |
+| `media.playPause` / `media.next` / `media.previous` | request | Transport controls for the active media session |
+| `media.changed` | event | Playback changed: new track, play/pause, seek. Same shape as `media.getState` |
 | `host.fullscreenChanged` | event | A fullscreen app started or stopped |
 | `host.toggleRequested` | event | The user middle-clicked the island: expand or collapse |
 | `host.dismissRequested` | event | The user clicked elsewhere while expanded, or the island was hidden: collapse |
@@ -94,6 +97,19 @@ toolbars until you close it. So the island is click-through and only a deliberat
 - **Hide/show shortcut:** `WindowsHotkeyService` registers `settings.toggleHotkey` (default `Win+Alt+P`)
   with `RegisterHotKey` on its own message-loop thread. If another app owns it, a tray balloon says so
   and the tray menu item "Hide / Show island" still works.
+
+### ADR-8: Now Playing via the system media transport controls
+
+The widget does not talk to Spotify, browsers or players one by one. Windows already aggregates them as media
+sessions (`GlobalSystemMediaTransportControlsSessionManager`), and `WindowsMediaSessionService` follows the
+session Windows calls current. Core owns the shape (`MediaState`, `MediaBridge`) and Windows only fills it in.
+
+- SMTC raises several events per change on thread-pool threads, so they are coalesced into one refresh (80 ms).
+- Position is a snapshot at `LastUpdatedTime`; the service advances it to now, and the UI keeps counting with a
+  timer that only runs while playing. No polling in the host.
+- Cover art is read once per track and sent as a `data:` URL (capped at 1.5 MB). It stays on the machine.
+- Without a platform service Core uses `NullMediaSessionService`, so the channels always answer.
+- Not done: seeking, shuffle/repeat, choosing between several sessions.
 
 ### ADR-6: Local-only data
 

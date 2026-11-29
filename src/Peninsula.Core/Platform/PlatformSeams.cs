@@ -5,10 +5,24 @@ namespace Peninsula.Core.Platform;
 // so widgets can be built against them; the Windows implementations are tracked in docs/ROADMAP.md.
 
 /// <summary>A snapshot of what the system is currently playing.</summary>
-public sealed record MediaState(string? Title, string? Artist, string? SourceApp, bool IsPlaying, TimeSpan Position, TimeSpan Duration);
+/// <param name="SourceApp">Friendly name of the app playing it, for example "Spotify".</param>
+/// <param name="Position">Where playback is right now (already advanced to the moment of the snapshot).</param>
+/// <param name="Duration">Zero when the source does not report a length (live streams).</param>
+/// <param name="ArtworkDataUrl">Cover art as a <c>data:</c> URL, or null. Never leaves the machine.</param>
+public sealed record MediaState(
+    string? Title,
+    string? Artist,
+    string? SourceApp,
+    bool IsPlaying,
+    TimeSpan Position,
+    TimeSpan Duration,
+    string? ArtworkDataUrl = null,
+    bool CanGoNext = false,
+    bool CanGoPrevious = false);
 
 public interface IMediaSessionService : IDisposable
 {
+    /// <summary>The active session, or null when nothing is playing or paused.</summary>
     MediaState? Current { get; }
 
     event EventHandler<MediaState?>? Changed;
