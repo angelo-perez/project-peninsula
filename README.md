@@ -1,51 +1,89 @@
 # Project: Peninsula
 
-A Dynamic Island-style overlay for the top of your Windows screen: notifications, media controls,
-focus timers, clipboard history and more in one small, fast, private app.
+[![CI](https://github.com/angelo-perez/project-peninsula/actions/workflows/ci.yml/badge.svg)](https://github.com/angelo-perez/project-peninsula/actions/workflows/ci.yml)
+![Platform: Windows 10/11](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4)
+![.NET 10](https://img.shields.io/badge/.NET-10-512BD4)
+![TypeScript](https://img.shields.io/badge/UI-TypeScript-3178C6)
 
-Peninsula is inspired by the idea behind [Navisle](https://navisle.com/) and aims to go further
-with extra features and polish. It is an independent implementation: no Navisle code, artwork or
-branding is used, and Peninsula should keep its own name, look and assets.
+**A Dynamic Island-style overlay for the top of your Windows screen.** A small glass pill shows the time
+or the track that is playing, and expands into a richer panel when you ask it to. It stays out of your
+way: clicks pass straight through it to the apps underneath, and everything stays on your machine.
 
-> **Status: scaffold.** The island window, the native-to-UI bridge, settings and a Clock widget
-> exist. The rest of the widgets are tracked in [docs/ROADMAP.md](docs/ROADMAP.md).
+> **Status: early development.** The island, its input model, a Clock and a Now Playing widget work.
+> More widgets (focus timer, notifications, clipboard history, volume mixer) are planned; see the
+> [roadmap](docs/ROADMAP.md). Expect rough edges and breaking changes.
 
-## Tech stack
+## What it does today
 
-| Layer | Choice |
+- **Compact pill.** Shows the time, with the date, in a small translucent capsule at the top centre of
+  the primary screen. While something is playing it turns into a **player pill**: a spinning album disc
+  with a progress ring, the title (long titles scroll), the artist and app, and equalizer bars. After
+  about two minutes paused it goes back to the clock.
+- **Expanded panel.** Cover art, title, artist, previous / play-pause / next, and a progress bar, with
+  the clock below. It works with anything that reports to Windows media controls: Spotify, browsers,
+  media players.
+- **Never in the way.** The island is click-through. Left and right clicks always reach the app behind
+  it, so it cannot cover a browser tab or a toolbar.
+- **Hides over fullscreen.** It tucks into the screen edge while a fullscreen app or game runs (written,
+  not yet verified on many setups).
+
+### Using it
+
+| Do this | To get this |
 | --- | --- |
-| Native host | C# on .NET 10 (LTS), WPF window hosting WebView2 |
-| UI | TypeScript + Vite (no framework yet), rendered in WebView2 |
-| OS integration | Windows APIs and WinRT behind interfaces in `Peninsula.Core.Platform` |
-| Tests | xunit (C#), Vitest (TypeScript) |
-| CI | GitHub Actions (Windows runner for the host, Ubuntu for the UI) |
+| **Middle-click** the pill | Expand or collapse it. The click is swallowed, so it never reaches the app behind. |
+| Click anywhere else while it is expanded | Collapse it. That click still goes to whatever you clicked. |
+| **`Win+Alt+P`** | Hide or show the island completely. Configurable (see below). |
+| Tray icon → **Hide / Show island** or **Quit Peninsula** | Same as the shortcut, and a way out if another app already owns it. |
 
-Why this stack, and why .NET 10 rather than 9, is explained in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Why middle-click and not hover or double-click? A hover target blocks what is behind it, and a double
+click would leak its first click to the app underneath. The reasoning is in
+[ADR-7](docs/ARCHITECTURE.md).
 
-## Repository layout
+### Settings
 
+There is no settings screen yet. Settings live in `%APPDATA%\Peninsula\settings.json`:
+
+```jsonc
+{
+  "enabledWidgets": ["clock", "nowplaying"],
+  "startWithWindows": false,
+  "hideOnFullscreen": true,
+  "toggleHotkey": "Win+Alt+P"   // modifiers (Win, Ctrl, Alt, Shift) + a letter, digit, F1-F24 or Space
+}
 ```
-src/
-  Peninsula.Core/              Platform-neutral logic: bridge, settings, widget catalog, platform interfaces
-  Peninsula.Platform.Windows/  Windows implementations of those interfaces (autostart, fullscreen detection)
-  Peninsula.App/               WPF + WebView2 host: the transparent always-on-top window and tray icon
-tests/
-  Peninsula.Core.Tests/        xunit tests for Core
-ui/                            The island itself (TypeScript + Vite)
-docs/                          Architecture decisions and roadmap
+
+## Privacy
+
+Everything is local: no account, no telemetry, no network calls. Cover art is read from Windows and shown,
+never uploaded. Anything that needs the network in the future (for example a weather widget) must be
+opt-in and documented first.
+
+To spot the middle click on a click-through window, Peninsula installs a low-level mouse hook. It only
+looks at button presses, never records or stores them, and does nothing with them except decide whether
+the click is on the island. Some security tools flag any such hook; the code is in
+[`WindowsMouseHook.cs`](src/Peninsula.Platform.Windows/WindowsMouseHook.cs) if you want to check.
+
+## Getting started
+
+Requirements: **Windows 10 (1809+) or Windows 11**, the [.NET 10 SDK](https://dotnet.microsoft.com/download),
+[Node.js 22+](https://nodejs.org/), and the
+[WebView2 runtime](https://developer.microsoft.com/microsoft-edge/webview2/) (already part of Windows 11).
+
+```powershell
+git clone https://github.com/angelo-perez/project-peninsula.git
+cd project-peninsula
+
+# build the UI once, then run the app (it serves the built UI from the "ui" folder next to the exe)
+cd ui; npm install; npm run build; cd ..
+dotnet run --project src/Peninsula.App
 ```
 
-## Getting started (Windows 10 1809+ or Windows 11)
-
-Prerequisites: the [.NET 10 SDK](https://dotnet.microsoft.com/download), Node.js 22+, and the
-[WebView2 runtime](https://developer.microsoft.com/microsoft-edge/webview2/) (already present on Windows 11).
-
-**Run with hot reload** (two terminals):
+**Hot reload while working on the UI** (two terminals):
 
 ```powershell
 # terminal 1: the UI dev server
 cd ui
-npm install
 npm run dev
 
 # terminal 2: the native host, pointed at the dev server
@@ -53,32 +91,78 @@ $env:PENINSULA_UI_URL = "http://localhost:5173/"
 dotnet run --project src/Peninsula.App
 ```
 
-**Run a self-contained build:**
+**Work on the UI without the host.** `npm run dev` also works in any browser: the UI falls back to a mock
+bridge with a fake track. In the console, `__peninsulaMock.emit('media.changed', { ... })` simulates
+playback changes (see [`bridge.ts`](ui/src/bridge.ts)).
+
+**VS Code.** Open the folder and press F5 with the "Peninsula" configuration; `.vscode` has the tasks.
+
+**Tests and checks:**
 
 ```powershell
-cd ui; npm install; npm run build; cd ..
-dotnet run --project src/Peninsula.App
-```
-
-The host serves the built UI from the `ui` folder next to the executable.
-
-**Work on the UI without Windows:** `npm run dev` also works in any browser. The UI falls back to a
-mock bridge, so you can style the island with no native host.
-
-**Tests:**
-
-```powershell
+dotnet build
 dotnet test
-cd ui; npm test
+cd ui; npm run typecheck; npm test
 ```
 
-## First-run checklist
+### Troubleshooting
 
-The WPF host and Windows layer were written without access to a Windows machine, so they have not
-been compiled or run yet. On your first build:
+- **Clicks seem blocked at the top of the screen.** Another overlay (for example Navisle) may be sitting in
+  the same spot. Quit it while you try Peninsula.
+- **`Win+Alt+P` does nothing.** Another app owns the shortcut. Peninsula shows a tray notification; change
+  `toggleHotkey` or use the tray menu.
+- **`npm` fails in PowerShell with an execution-policy error.** Use `npm.cmd`, or run from `cmd`.
+- **The island is missing a widget I expect.** Settings files from older versions do not list new widgets;
+  add its id to `enabledWidgets`.
 
-1. `dotnet build` and fix anything the compiler reports.
-2. `Directory.Packages.props` uses a floating `Microsoft.Web.WebView2` version. Pin it to the version that restored.
-3. Both Windows projects have `TreatWarningsAsErrors` turned off. Once they build clean, delete that line.
-4. Confirm the island renders on a transparent background. If it appears as a black rectangle, see the
-   "Transparent window" note in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+## How it is built
+
+| Layer | Choice |
+| --- | --- |
+| Native host | C# on .NET 10 (LTS): a WPF window hosting WebView2, plus the tray icon |
+| UI | TypeScript + Vite, no framework, rendered in WebView2 |
+| OS integration | Windows APIs and WinRT behind interfaces in `Peninsula.Core.Platform`, so other platforms can be added |
+| Tests | xunit (C#) and Vitest (TypeScript) |
+| CI | GitHub Actions: UI checks on Ubuntu, host build and tests on Windows |
+
+The rule of thumb: **the UI decides how things look, Core decides what the app does, Platform talks to the OS.**
+Host and UI talk only through a small JSON message bridge.
+
+```
+src/
+  Peninsula.Core/              Platform-neutral logic: bridge, settings, widget catalog, input rules, platform interfaces
+  Peninsula.Platform.Windows/  Windows implementations: media sessions, mouse hook, hotkey, autostart, fullscreen
+  Peninsula.App/               WPF + WebView2 host: the transparent always-on-top window and tray icon
+tests/
+  Peninsula.Core.Tests/        xunit tests for Core
+ui/                            The island itself (TypeScript + Vite); widgets live in ui/src/widgets
+docs/                          Architecture decisions and roadmap
+```
+
+Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the decisions (why .NET and WebView2, the bridge
+channels, window sizing, the input model, how Now Playing and the compact pill work) and the known risks.
+
+## Roadmap
+
+Next up: a settings screen, a focus timer, and notifications and clipboard history. The full list, with
+status, is in [docs/ROADMAP.md](docs/ROADMAP.md).
+
+## Contributing
+
+Issues and ideas are welcome. If you want to send a change, please open an issue first for anything bigger
+than a small fix so we can agree on the approach. A few ground rules:
+
+- Keep `Peninsula.Core` free of WPF, WebView2 and Windows types; OS access goes behind an interface.
+- New host-to-UI messages go through the bridge and get a row in the channel table in `docs/ARCHITECTURE.md`.
+- Everything stays local by default; anything networked is opt-in.
+- Add tests for logic you add, and make sure `dotnet build`, `dotnet test` and `npm test` pass.
+
+## About
+
+Peninsula is inspired by the idea behind [Navisle](https://navisle.com/) and wants to go further with its
+own features and polish. It is an independent implementation: no Navisle code, artwork or branding is used.
+
+## License
+
+No license has been chosen yet, which means all rights are reserved for now. This section will be updated
+when one is added.
