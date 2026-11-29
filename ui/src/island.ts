@@ -2,14 +2,16 @@ import type { Bridge } from './bridge';
 import { SIZES, TRANSITION_MS, type IslandState } from './layout';
 import type { Disposer, Widget } from './widgets/types';
 
-const COLLAPSE_DELAY_MS = 250;
-
 /**
  * Owns the island's state machine and the lifecycle of widget views.
  *
- * Window sizing rule (see docs/ARCHITECTURE.md): grow the native window first, then animate the
- * pill; animate the pill down first, then shrink the window. That keeps the animation inside the
- * window and the window free of invisible click-blocking area.
+ * Input model (see docs/ARCHITECTURE.md, ADR-7): the island is click-through, so it never reacts to
+ * hover or ordinary clicks. The host watches for a middle click on the island and sends
+ * `host.toggleRequested`; while expanded, a click anywhere else sends `host.dismissRequested`.
+ *
+ * Window sizing rule (ADR-5): grow the native window first, then animate the pill; animate the pill
+ * down first, then shrink the window. That keeps the animation inside the window and the window free
+ * of invisible click-blocking area.
  */
 export class Island {
   private state: IslandState = 'compact';
@@ -18,7 +20,6 @@ export class Island {
   private readonly pill = el('div', 'island');
   private compactDisposers: Disposer[] = [];
   private expandedDisposers: Disposer[] = [];
-  private collapseTimer: ReturnType<typeof setTimeout> | undefined;
   private shrinkTimer: ReturnType<typeof setTimeout> | undefined;
   private fullscreen = false;
 
@@ -31,37 +32,40 @@ export class Island {
     this.pill.append(this.compactEl, this.expandedEl);
     this.root.replaceChildren(this.pill);
 
-    this.pill.addEventListener('mouseenter', () => {
-      this.hover(true);
-      // WebView2 doesn't reliably deliver `mouseleave` when the pointer exits the native window,
-      // so the host watches the cursor for us and replies with `host.pointerLeft`.
-      this.bridge.request('island.watchPointer').catch(() => {});
-    });
-    this.pill.addEventListener('mouseleave', () => this.hover(false));
-    this.bridge.on('host.pointerLeft', () => this.hover(false));
+    this.bridge.on('host.toggleRequested', () => this.toggle());
+    this.bridge.on('host.dismissRequested', () => this.dismiss());
     this.bridge.on('host.fullscreenChanged', (payload) => {
       this.fullscreen = (payload as { active?: boolean } | undefined)?.active === true;
-      void this.go(this.fullscreen && this.hideOnFullscreen ? 'tucked' : 'compact');
+      void this.go(this.restingState());
+    });
+
+    // Inside the real host a middle click is swallowed before it reaches the page, so this only
+    // matters in a plain browser (`npm run dev`), where it stands in for the host's gesture.
+    this.pill.addEventListener('auxclick', (event) => {
+      if (event.button === 1) this.toggle();
     });
   }
 
   async start(): Promise<void> {
+    // The host only ever grows its window, so announce the largest size first: the window is then sized
+    // once and never resizes while the pill animates (resizing a transparent window flickers).
+    await this.bridge.request('island.setSize', SIZES.expanded);
     await this.bridge.request('island.setSize', SIZES.compact);
     this.apply('compact');
     this.mountCompact();
   }
 
-  private hover(inside: boolean): void {
-    clearTimeout(this.collapseTimer);
-    if (inside) {
-      // A tucked island only "peeks" (compact) so it never covers a fullscreen app by surprise.
-      void this.go(this.state === 'tucked' ? 'compact' : 'expanded');
-    } else {
-      this.collapseTimer = setTimeout(
-        () => void this.go(this.fullscreen && this.hideOnFullscreen ? 'tucked' : 'compact'),
-        COLLAPSE_DELAY_MS,
-      );
-    }
+  /** The state the island rests in when nobody has opened it. */
+  private restingState(): IslandState {
+    return this.fullscreen && this.hideOnFullscreen ? 'tucked' : 'compact';
+  }
+
+  private toggle(): void {
+    void this.go(this.state === 'expanded' ? this.restingState() : 'expanded');
+  }
+
+  private dismiss(): void {
+    if (this.state === 'expanded') void this.go(this.restingState());
   }
 
   private async go(next: IslandState): Promise<void> {
@@ -70,10 +74,17 @@ export class Island {
     const previous = this.state;
     this.state = next;
 
+    // Stop accepting clicks the moment we start folding up, so the island never blocks what is behind it.
+    if (previous === 'expanded') this.setInteractive(false);
+
     if (SIZES[next].height > SIZES[previous].height) {
-      // Growing: window first, then animate.
+      // Growing: window first, then accept clicks, then animate.
       await this.bridge.request('island.setSize', SIZES[next]);
       if (this.state !== next) return;
+      if (next === 'expanded') {
+        await this.bridge.request('island.setInteractive', { interactive: true });
+        if (this.state !== next) return;
+      }
       this.apply(next);
     } else {
       // Shrinking: animate first, then window.
@@ -82,6 +93,12 @@ export class Island {
         if (this.state === next) void this.bridge.request('island.setSize', SIZES[next]);
       }, TRANSITION_MS);
     }
+  }
+
+  private setInteractive(interactive: boolean): void {
+    this.bridge.request('island.setInteractive', { interactive }).catch((error: unknown) => {
+      console.error('island.setInteractive failed', error);
+    });
   }
 
   private apply(state: IslandState): void {
@@ -117,7 +134,6 @@ export class Island {
   }
 
   dispose(): void {
-    clearTimeout(this.collapseTimer);
     clearTimeout(this.shrinkTimer);
     this.unmountExpanded();
     this.compactDisposers.forEach((dispose) => dispose());

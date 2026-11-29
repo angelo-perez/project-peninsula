@@ -1,3 +1,4 @@
+using Peninsula.Core.Input;
 using Peninsula.Core.Widgets;
 
 namespace Peninsula.Core.Settings;
@@ -13,9 +14,18 @@ public sealed record AppSettings
     /// <summary>Tuck the island into the screen edge while a fullscreen app or game is running.</summary>
     public bool HideOnFullscreen { get; init; } = true;
 
-    /// <summary>Returns a copy with unknown or duplicate widget ids removed, preserving order.</summary>
+    /// <summary>Global shortcut that hides and shows the island, for example <c>Win+Alt+P</c>.</summary>
+    public string ToggleHotkey { get; init; } = HotkeyBinding.Default.ToString();
+
+    /// <summary>
+    /// Returns a copy with unknown or duplicate widget ids removed (order preserved) and an
+    /// unparseable hotkey replaced by the default.
+    /// </summary>
     public AppSettings Normalized() => this with
     {
         EnabledWidgets = [.. EnabledWidgets.Where(WidgetCatalog.IsKnown).Distinct(StringComparer.Ordinal)],
+        ToggleHotkey = HotkeyBinding.TryParse(ToggleHotkey, out var hotkey)
+            ? hotkey.ToString()
+            : HotkeyBinding.Default.ToString(),
     };
 }

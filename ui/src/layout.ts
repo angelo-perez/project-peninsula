@@ -13,4 +13,4 @@ export const SIZES: Record<IslandState, Size> = {
 };
 
 /** Must match the CSS transition duration in styles.css. */
-export const TRANSITION_MS = 320;
+export const TRANSITION_MS = 240;

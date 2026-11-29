@@ -88,7 +88,7 @@ export function createMockBridge(): Bridge {
     'settings.get': () => ({ enabledWidgets: ['clock'], startWithWindows: false, hideOnFullscreen: true }),
     'settings.update': (payload) => payload,
     'island.setSize': () => null,
-    'island.watchPointer': () => null,
+    'island.setInteractive': () => null,
   };
   return {
     request<T>(channel: string, payload?: unknown): Promise<T> {

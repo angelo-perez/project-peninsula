@@ -56,17 +56,44 @@ defined in `BridgeMessage.cs` and mirrored in `ui/src/bridge.ts`. Channels so fa
 | `widgets.list` | request | Widgets the host knows about |
 | `settings.get` / `settings.update` | request | Read and write user settings |
 | `island.setSize` | request | Resize the native window to fit the island |
-| `island.watchPointer` | request | Ask the host to watch the cursor while the island is hovered (WebView2 does not reliably fire `mouseleave` when the pointer exits the window) |
+| `island.setInteractive` | request | `{ interactive }`: accept real clicks (expanded) or be click-through (compact, tucked) |
 | `host.fullscreenChanged` | event | A fullscreen app started or stopped |
-| `host.pointerLeft` | event | The cursor left the island window after `island.watchPointer` |
+| `host.toggleRequested` | event | The user middle-clicked the island: expand or collapse |
+| `host.dismissRequested` | event | The user clicked elsewhere while expanded, or the island was hidden: collapse |
 
 When the UI runs outside WebView2 it uses a mock bridge, so UI work does not need the host.
 
 ### ADR-5: Window sizing
 
-The native window is sized to the island, so transparent pixels never block clicks on apps behind it.
-To keep animation smooth the UI follows one rule: when growing, resize the window first and then
-animate the pill; when shrinking, animate the pill first and then resize the window.
+The window is click-through (`WS_EX_TRANSPARENT`) except while expanded, so neither the pill nor the
+transparent pixels around it block the app behind. The UI asks for this with `island.setInteractive`.
+
+Because of that the window does not need to follow the pill. Resizing a transparent window while the
+page animates made the pill flicker (the WebView repaints a frame after the window), so the host sizes
+the window once, to the largest `island.setSize` it has seen (the UI announces the expanded size first
+at startup), and never shrinks it. `island.setSize` therefore means "the pill is now this size": the host
+uses it to compute the pill rectangle for middle-click hit testing (centred at the window's top edge).
+The animation is pure CSS inside a fixed window.
+
+### ADR-7: Input model (middle click, never hover)
+
+An island that reacts to hover or catches clicks gets in the way: it covers browser tabs and
+toolbars until you close it. So the island is click-through and only a deliberate gesture opens it.
+
+- **Middle click on the island** expands or collapses it. A global low-level mouse hook
+  (`WindowsMouseHook`, `WH_MOUSE_LL`) sees the click even though the window is click-through, swallows
+  it (the app behind never receives it) and raises `host.toggleRequested`. All other clicks, single or
+  double, left or right, pass through untouched.
+- **While expanded**, the window accepts real clicks. A click anywhere else raises
+  `host.dismissRequested` and still reaches its target.
+- **Rejected:** hover (blocks content, and WebView2 loses `mouseenter`/`mouseleave` on a non-activating
+  window), double left click (the first click would leak to the app behind), double right click (the
+  first click would open that app's context menu).
+- The click decisions live in Core (`IslandPointerFilter`, unit tested); the hook only supplies
+  coordinates and swallows when told to.
+- **Hide/show shortcut:** `WindowsHotkeyService` registers `settings.toggleHotkey` (default `Win+Alt+P`)
+  with `RegisterHotKey` on its own message-loop thread. If another app owns it, a tray balloon says so
+  and the tray menu item "Hide / Show island" still works.
 
 ### ADR-6: Local-only data
 
@@ -79,6 +106,13 @@ that would send data off the machine (for example a weather widget) must be opt-
   (`AllowsTransparency`). The host uses `WebView2CompositionControl`, which is the supported way to do
   it, but it has not been verified on a real machine yet. Fallback options: a layered window with
   per-pixel alpha, or an opaque black window with rounded region clipping.
+- **Global mouse hook.** The middle-click gesture needs a system-wide low-level hook. Some security
+  tools flag those. The hook only inspects button presses, never records anything, and the callback is
+  tiny because Windows unhooks a callback that stays slow. Middle-clicking the island's area is claimed
+  by the island (for example it cannot close a browser tab that sits under it).
+- **Glass look.** The island is a translucent tint, not a real blur of what is behind it: Windows
+  blur-behind does not work on a layered (`AllowsTransparency`) window. A true frosted effect would
+  need a different window type and is a separate spike.
 - **Per-monitor DPI and multi-monitor.** The window is currently placed on the primary monitor using
   device-independent units. Positioning on other monitors and mixed-DPI setups is on the roadmap.
 - **Notification access.** Reading other apps' notifications uses `UserNotificationListener`, which

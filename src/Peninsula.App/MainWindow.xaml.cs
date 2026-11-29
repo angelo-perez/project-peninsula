@@ -2,10 +2,11 @@ using System.IO;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Interop;
-using System.Windows.Threading;
+using System.Windows.Media;
 using Microsoft.Web.WebView2.Core;
 using Peninsula.Core;
 using Peninsula.Core.Bridge;
+using Peninsula.Core.Input;
 using Peninsula.Core.Platform;
 
 namespace Peninsula.App;
@@ -21,7 +22,10 @@ public partial class MainWindow : Window
 
     private readonly PeninsulaApp _core;
     private readonly IFullscreenMonitor _fullscreen;
-    private readonly DispatcherTimer _pointerWatch = new() { Interval = TimeSpan.FromMilliseconds(50) };
+    private IPointerGestureSource? _pointer;
+    private double _pillWidth, _pillHeight;     // the island as the page draws it (DIPs)
+    private double _windowWidth, _windowHeight; // the window: the largest pill seen so far, never shrinks
+    private bool _clickThrough = true; // starts click-through: only the expanded island takes real clicks
 
     public MainWindow(PeninsulaApp core, IFullscreenMonitor fullscreen)
     {
@@ -32,8 +36,7 @@ public partial class MainWindow : Window
 
         // Window-specific handlers live here because they need the window; everything else is in Core.
         _core.Router.Register("island.setSize", SetSize);
-        _core.Router.Register("island.watchPointer", WatchPointer);
-        _pointerWatch.Tick += OnPointerWatchTick;
+        _core.Router.Register("island.setInteractive", SetInteractive);
 
         SourceInitialized += OnSourceInitialized;
         Loaded += async (_, _) => await InitializeWebViewAsync();
@@ -42,13 +45,90 @@ public partial class MainWindow : Window
 
     private void OnSourceInitialized(object? sender, EventArgs e)
     {
-        var hwnd = new WindowInteropHelper(this).Handle;
-        var style = NativeMethods.GetWindowLongPtr(hwnd, NativeMethods.GwlExStyle);
-        NativeMethods.SetWindowLongPtr(hwnd, NativeMethods.GwlExStyle,
-            style | NativeMethods.WsExToolWindow | NativeMethods.WsExNoActivate);
-
+        ApplyExtendedStyle();
         PositionAtTopCenter();
+        // WPF caches window styles and rewrites them while it finishes showing the window, which can
+        // silently drop WS_EX_TRANSPARENT. Re-assert ours once it is done.
+        ContentRendered += (_, _) => ApplyExtendedStyle();
     }
+
+    /// <summary>
+    /// Sets the tool-window / no-activate styles and click-through according to <see cref="_clickThrough"/>.
+    /// Idempotent and cheap, so it is safe to call whenever something might have reset the style.
+    /// </summary>
+    private void ApplyExtendedStyle()
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == 0)
+        {
+            return;
+        }
+
+        var current = NativeMethods.GetWindowLongPtr(hwnd, NativeMethods.GwlExStyle);
+        var wanted = current | NativeMethods.WsExToolWindow | NativeMethods.WsExNoActivate;
+        wanted = _clickThrough ? wanted | NativeMethods.WsExTransparent : wanted & ~NativeMethods.WsExTransparent;
+        if (wanted != current)
+        {
+            NativeMethods.SetWindowLongPtr(hwnd, NativeMethods.GwlExStyle, wanted);
+        }
+    }
+
+    /// <summary>Wires the global click source: middle click toggles, outside clicks dismiss.</summary>
+    public void AttachPointerSource(IPointerGestureSource source)
+    {
+        _pointer = source;
+        source.ToggleRequested += (_, _) => Dispatcher.BeginInvoke(() => PostEvent("host.toggleRequested"));
+        source.DismissRequested += (_, _) => Dispatcher.BeginInvoke(() => PostEvent("host.dismissRequested"));
+    }
+
+    /// <summary>The window rectangle in screen pixels, or empty while hidden (so the mouse hook ignores it).</summary>
+    public ScreenRect GetScreenBounds()
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (!IsVisible || hwnd == 0 || _pillWidth <= 0 || !NativeMethods.GetWindowRect(hwnd, out var rect))
+        {
+            return default;
+        }
+
+        // The window is larger than the pill (it is sized once, for the expanded island), and the pill is
+        // centred at its top edge. Convert the pill's size from device-independent to physical pixels.
+        var dpi = VisualTreeHelper.GetDpi(this);
+        var pillWidth = (int)Math.Round(_pillWidth * dpi.DpiScaleX);
+        var pillHeight = (int)Math.Round(_pillHeight * dpi.DpiScaleY);
+        var left = rect.Left + ((rect.Right - rect.Left) - pillWidth) / 2;
+        return new ScreenRect(left, rect.Top, left + pillWidth, rect.Top + pillHeight);
+    }
+
+    /// <summary>Hides the island completely, or brings it back as a compact pill.</summary>
+    public void ToggleVisibility()
+    {
+        if (IsVisible)
+        {
+            // Tell the page to fold up so it is compact next time, and stop accepting clicks right away.
+            SetClickThrough(true);
+            PostEvent("host.dismissRequested");
+            Hide();
+        }
+        else
+        {
+            Show();
+            ApplyExtendedStyle();
+        }
+    }
+
+    private void SetClickThrough(bool clickThrough)
+    {
+        _clickThrough = clickThrough;
+        ApplyExtendedStyle();
+
+        if (_pointer is not null)
+        {
+            _pointer.IsInteractive = !clickThrough;
+        }
+    }
+
+    private void PostEvent(string channel) =>
+        WebView.CoreWebView2?.PostWebMessageAsJson(BridgeRouter.CreateEvent(channel));
 
     private void PositionAtTopCenter()
     {
@@ -63,41 +143,35 @@ public partial class MainWindow : Window
             throw new ArgumentException("island.setSize requires { width, height }.");
         }
 
-        Width = Math.Clamp(size.GetProperty("width").GetDouble(), 64, 900);
-        Height = Math.Clamp(size.GetProperty("height").GetDouble(), 24, 700);
+        _pillWidth = Math.Clamp(size.GetProperty("width").GetDouble(), 64, 900);
+        _pillHeight = Math.Clamp(size.GetProperty("height").GetDouble(), 4, 700);
+
+        // The window only ever grows. Resizing a transparent window while the page animates makes the
+        // pill flicker, and the area around a compact pill is click-through anyway.
+        if (_pillWidth > _windowWidth || _pillHeight > _windowHeight)
+        {
+            _windowWidth = Math.Max(_windowWidth, _pillWidth);
+            _windowHeight = Math.Max(_windowHeight, _pillHeight);
+            Width = _windowWidth;
+            Height = _windowHeight;
+        }
+
         PositionAtTopCenter();
+        ApplyExtendedStyle();
         return null;
     }
 
-    /// <summary>
-    /// WebView2 does not reliably report the pointer leaving this non-activating window, so the page
-    /// asks us to watch the cursor while it is hovered. Polling only runs while hovered, so idle cost is zero.
-    /// </summary>
-    private object? WatchPointer(JsonElement? payload)
+    /// <summary>The page asks for real clicks while expanded and click-through otherwise.</summary>
+    private object? SetInteractive(JsonElement? payload)
     {
-        _pointerWatch.Start();
+        if (payload is not { } json || !json.TryGetProperty("interactive", out var flag)
+            || flag.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+        {
+            throw new ArgumentException("island.setInteractive requires { interactive: boolean }.");
+        }
+
+        SetClickThrough(!flag.GetBoolean());
         return null;
-    }
-
-    private void OnPointerWatchTick(object? sender, EventArgs e)
-    {
-        var hwnd = new WindowInteropHelper(this).Handle;
-        if (hwnd == 0
-            || !NativeMethods.GetCursorPos(out var cursor)
-            || !NativeMethods.GetWindowRect(hwnd, out var rect))
-        {
-            return;
-        }
-
-        var inside = cursor.X >= rect.Left && cursor.X < rect.Right
-            && cursor.Y >= rect.Top && cursor.Y < rect.Bottom;
-        if (inside)
-        {
-            return;
-        }
-
-        _pointerWatch.Stop();
-        WebView.CoreWebView2?.PostWebMessageAsJson(BridgeRouter.CreateEvent("host.pointerLeft", null));
     }
 
     private async Task InitializeWebViewAsync()

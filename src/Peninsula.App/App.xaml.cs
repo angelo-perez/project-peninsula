@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using Peninsula.Core;
+using Peninsula.Core.Input;
 using Peninsula.Core.Settings;
 using Peninsula.Platform.Windows;
 
@@ -12,6 +13,9 @@ public partial class App : Application
     private System.Windows.Forms.NotifyIcon? _tray;
     private WindowsFullscreenMonitor? _fullscreen;
     private JsonSettingsStore? _settings;
+    private MainWindow? _window;
+    private WindowsMouseHook? _mouse;
+    private WindowsHotkeyService? _hotkey;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -30,16 +34,27 @@ public partial class App : Application
         _settings = new JsonSettingsStore(settingsPath);
         _fullscreen = new WindowsFullscreenMonitor();
 
+        // A tiny file read once at startup; Task.Run keeps it off the WPF synchronization context.
+        var settings = Task.Run(() => _settings.LoadAsync()).GetAwaiter().GetResult();
+
         var core = new PeninsulaApp(_settings, new WindowsAutostartService());
-        var window = new MainWindow(core, _fullscreen);
-        window.Show();
+        _window = new MainWindow(core, _fullscreen);
+        _window.Show();
+
+        // The hook must be installed on this (UI) thread: it needs this thread's message loop.
+        _mouse = new WindowsMouseHook(_window.GetScreenBounds);
+        _window.AttachPointerSource(_mouse);
+        _mouse.Start();
 
         _fullscreen.Start();
         CreateTrayIcon();
+        RegisterToggleHotkey(settings.ToggleHotkey);
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _hotkey?.Dispose();
+        _mouse?.Dispose();
         _tray?.Dispose();
         _fullscreen?.Dispose();
         _settings?.Dispose();
@@ -47,9 +62,29 @@ public partial class App : Application
         base.OnExit(e);
     }
 
+    private void RegisterToggleHotkey(string text)
+    {
+        _hotkey = new WindowsHotkeyService();
+        _hotkey.Pressed += (_, _) => Dispatcher.BeginInvoke(() => _window?.ToggleVisibility());
+
+        if (HotkeyBinding.TryParse(text, out var binding) && _hotkey.TryRegister(binding))
+        {
+            return;
+        }
+
+        // Another app owns the shortcut (or the setting is unusable). The tray menu still works.
+        _tray?.ShowBalloonTip(
+            6000,
+            "Peninsula",
+            $"The shortcut {text} is already in use. Use the tray icon to hide or show the island, "
+            + "or change \"toggleHotkey\" in settings.json.",
+            System.Windows.Forms.ToolTipIcon.Warning);
+    }
+
     private void CreateTrayIcon()
     {
         var menu = new System.Windows.Forms.ContextMenuStrip();
+        menu.Items.Add("Hide / Show island", image: null, (_, _) => _window?.ToggleVisibility());
         menu.Items.Add("Quit Peninsula", image: null, (_, _) => Shutdown());
 
         _tray = new System.Windows.Forms.NotifyIcon

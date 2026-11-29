@@ -5,6 +5,7 @@ namespace Peninsula.App;
 internal static partial class NativeMethods
 {
     public const int GwlExStyle = -20;
+    public const nint WsExTransparent = 0x00000020;  // click-through: mouse input falls to the window behind
     public const nint WsExToolWindow = 0x00000080;   // keep out of Alt+Tab and the taskbar
     public const nint WsExNoActivate = 0x08000000;   // clicking the island must not steal focus
 
@@ -15,13 +16,6 @@ internal static partial class NativeMethods
     public static partial nint SetWindowLongPtr(nint hWnd, int nIndex, nint newLong);
 
     [StructLayout(LayoutKind.Sequential)]
-    public struct NativePoint
-    {
-        public int X;
-        public int Y;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
     public struct NativeRect
     {
         public int Left;
@@ -29,10 +23,6 @@ internal static partial class NativeMethods
         public int Right;
         public int Bottom;
     }
-
-    [LibraryImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    public static partial bool GetCursorPos(out NativePoint point);
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

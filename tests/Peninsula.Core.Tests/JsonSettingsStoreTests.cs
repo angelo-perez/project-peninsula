@@ -64,6 +64,19 @@ public sealed class JsonSettingsStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task Toggle_hotkey_defaults_round_trips_and_repairs_garbage()
+    {
+        using var store = new JsonSettingsStore(FilePath);
+        Assert.Equal("Win+Alt+P", (await store.LoadAsync()).ToggleHotkey);
+
+        await store.SaveAsync(new AppSettings { ToggleHotkey = "ctrl+shift+space" });
+        Assert.Equal("Ctrl+Shift+Space", (await store.LoadAsync()).ToggleHotkey);
+
+        await File.WriteAllTextAsync(FilePath, """{"toggleHotkey":"banana"}""");
+        Assert.Equal("Win+Alt+P", (await store.LoadAsync()).ToggleHotkey);
+    }
+
+    [Fact]
     public async Task Save_leaves_no_temp_file_behind()
     {
         using var store = new JsonSettingsStore(FilePath);

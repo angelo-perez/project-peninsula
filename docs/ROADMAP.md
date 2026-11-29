@@ -7,8 +7,11 @@ Legend: ✅ done, 🔨 scaffolded, ⬜ not started, 💡 idea to decide on
 - ✅ Repository, solution, CI, editor settings
 - ✅ Core: bridge router, settings store, widget catalog, platform interfaces
 - ✅ UI: island state machine (tucked, compact, expanded), Clock widget, mock bridge
-- 🔨 Windows host: transparent topmost window, tray icon, autostart, fullscreen detection (needs first Windows build)
-- ⬜ First run on Windows; confirm transparent rendering and click behavior
+- ✅ Windows host: transparent topmost window, tray icon (builds and runs)
+- 🔨 Autostart and fullscreen detection (written, not yet checked on a real machine)
+- ✅ First run on Windows: transparent rendering confirmed
+- 🔨 Input model: click-through glass island, middle-click expand/collapse, outside-click dismiss,
+  `Win+Alt+P` hide/show, tray "Hide / Show" (built; awaiting hands-on check)
 
 ## Milestone 1: Parity with the product that inspired it
 
