@@ -26,7 +26,7 @@ Read `docs/ARCHITECTURE.md` (decisions, bridge channels, risks) and `docs/ROADMA
 
 ## Current state
 
-- Everything builds on Windows: `dotnet build` has 0 errors and one warning (CA1001 in `App`), 58 .NET tests and 24 UI tests pass.
+- Everything builds on Windows: `dotnet build` has 0 errors and one warning (CA1001 in `App`), 58 .NET tests and 28 UI tests pass.
 - The island runs: transparent glass pill with the Clock widget. It is click-through; **middle click** on it expands or collapses it, a click elsewhere dismisses it, `Win+Alt+P` (setting `toggleHotkey`) or the tray item hides and shows it. See ARCHITECTURE.md ADR-7.
 - Widgets: Clock and Now Playing (SMTC, ADR-8). Settings persist to `%APPDATA%\Peninsula\settings.json` but have no UI; an existing settings file will not list new widgets until `enabledWidgets` is edited.
 - Written but not yet confirmed by hand on Windows: Now Playing, autostart, fullscreen tucking, the hotkey and mouse hook.

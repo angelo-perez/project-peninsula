@@ -1,6 +1,15 @@
+/* Registered so the tint can animate when the island opens (a plain custom property cannot). */
+@property --glass-tint {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: rgb(16 16 22 / 0.5);
+}
+
 :root {
   /* Glass: a see-through dark tint with a soft sheen. Raise the last alpha for more opacity. */
   --glass-tint: rgb(16 16 22 / 0.5);
+  /* The expanded island carries content, so it is darker and easier to read. */
+  --glass-tint-expanded: rgb(10 10 14 / 0.84);
   --glass-sheen: linear-gradient(180deg, rgb(255 255 255 / 0.14) 0%, rgb(255 255 255 / 0.03) 45%, rgb(255 255 255 / 0) 100%);
   --glass-edge: rgb(255 255 255 / 0.2);
   --glass-highlight: rgb(255 255 255 / 0.28);
@@ -39,12 +48,17 @@ body {
   transition:
     width 240ms var(--ease),
     height 240ms var(--ease),
-    border-radius 240ms var(--ease);
+    border-radius 240ms var(--ease),
+    --glass-tint 240ms var(--ease);
   will-change: width, height;
 }
 
 .island[data-state='expanded'] {
+  --glass-tint: var(--glass-tint-expanded);
+  --island-muted: rgb(255 255 255 / 0.78);
   border-radius: 28px;
+  /* The dark base needs less help than the see-through pill. */
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.35);
 }
 
 .island[data-state='tucked'] {
@@ -73,8 +87,8 @@ body {
 
 .expanded {
   box-sizing: border-box;
-  width: 420px;
-  padding: 16px 24px;
+  width: 400px;
+  padding: 14px 22px;
   opacity: 0;
   pointer-events: none;
 }
@@ -91,42 +105,51 @@ body {
   transition-delay: 90ms;
 }
 
+/* Clock footer: one centred line. */
+.clock-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 8px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
 .clock-time {
-  font-size: 34px;
+  font-size: 15px;
   font-weight: 600;
-  line-height: 1.1;
   font-variant-numeric: tabular-nums;
 }
 
+.clock-separator,
 .clock-date {
-  margin-top: 4px;
-  font-size: 14px;
+  font-size: 12px;
   color: var(--island-muted);
 }
 
 /* Widgets stack inside the expanded island, separated by a hairline. */
 .widget + .widget {
-  margin-top: 12px;
-  padding-top: 12px;
+  margin-top: 10px;
+  padding-top: 10px;
   border-top: 1px solid rgb(255 255 255 / 0.12);
 }
 
 /* Now Playing */
 .np {
   display: grid;
-  grid-template-columns: 64px minmax(0, 1fr) auto;
+  grid-template-columns: 56px minmax(0, 1fr) auto;
   grid-template-areas:
     'art text controls'
     'progress progress progress';
-  column-gap: 14px;
-  row-gap: 8px;
+  column-gap: 12px;
+  row-gap: 6px;
   align-items: center;
 }
 
 .np-art {
   grid-area: art;
-  width: 64px;
-  height: 64px;
+  width: 56px;
+  height: 56px;
   border-radius: 10px;
   overflow: hidden;
   background: linear-gradient(135deg, rgb(255 255 255 / 0.18), rgb(255 255 255 / 0.06));

@@ -1,5 +1,6 @@
 import type { Bridge } from './bridge';
 import { SIZES, TRANSITION_MS, type IslandState } from './layout';
+import { inExpandedOrder } from './widgets/registry';
 import type { Disposer, Widget } from './widgets/types';
 
 /**
@@ -120,7 +121,7 @@ export class Island {
   private mountExpanded(): void {
     if (this.expandedDisposers.length > 0) return;
     this.expandedEl.replaceChildren();
-    for (const widget of this.widgets) {
+    for (const widget of inExpandedOrder(this.widgets)) {
       const slot = el('section', 'widget');
       slot.dataset.widget = widget.id;
       this.expandedEl.append(slot);

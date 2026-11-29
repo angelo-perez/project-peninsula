@@ -31,6 +31,7 @@ function everyAligned(periodMs: number, tick: () => void): () => void {
 
 export const clockWidget: Widget = {
   id: 'clock',
+  expandedOrder: 100, // a quiet footer under the other widgets
 
   renderCompact(root) {
     const time = document.createElement('span');
@@ -42,11 +43,18 @@ export const clockWidget: Widget = {
   },
 
   renderExpanded(root) {
-    const time = document.createElement('div');
+    // One centred line: "5:20:13 PM · Sunday, November 29".
+    const line = document.createElement('div');
+    line.className = 'clock-line';
+    const time = document.createElement('span');
     time.className = 'clock-time';
-    const date = document.createElement('div');
+    const separator = document.createElement('span');
+    separator.className = 'clock-separator';
+    separator.textContent = '·';
+    const date = document.createElement('span');
     date.className = 'clock-date';
-    root.replaceChildren(time, date);
+    line.append(time, separator, date);
+    root.replaceChildren(line);
     return everyAligned(1_000, () => {
       const now = new Date();
       time.textContent = formatClock(now, { seconds: true });

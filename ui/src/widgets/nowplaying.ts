@@ -80,6 +80,7 @@ function button(label: string, parent: HTMLElement): HTMLButtonElement {
 
 export const nowPlayingWidget: Widget = {
   id: 'nowplaying',
+  expandedOrder: 0,
 
   /** A one-line "title - artist" for when this widget leads the pill. */
   renderCompact(root, { bridge }) {
