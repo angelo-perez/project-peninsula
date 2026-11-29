@@ -18,6 +18,28 @@ export function formatDate(date: Date, locale?: string): string {
   return new Intl.DateTimeFormat(locale, { weekday: 'long', month: 'long', day: 'numeric' }).format(date);
 }
 
+/**
+ * The time split for the compact pill: "5:35" large and "PM" small and muted. 24-hour locales have no
+ * period. No leading zero on the hour.
+ */
+export function formatClockParts(date: Date, locale?: string): { time: string; period?: string } {
+  const parts = new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).formatToParts(date);
+  const period = parts.find((part) => part.type === 'dayPeriod')?.value;
+  const time = parts
+    .filter((part) => part.type !== 'dayPeriod')
+    .map((part) => part.value)
+    .join('')
+    .trim();
+  return period ? { time, period } : { time };
+}
+
+/** "Sat 28": short weekday and day of the month, for the compact pill. */
+export function formatShortDate(date: Date, locale?: string): string {
+  const weekday = new Intl.DateTimeFormat(locale, { weekday: 'short' }).format(date);
+  const day = new Intl.DateTimeFormat(locale, { day: 'numeric' }).format(date);
+  return `${weekday} ${day}`;
+}
+
 /** Calls `tick` now and then at every boundary of `periodMs`, aligned to the wall clock. */
 function everyAligned(periodMs: number, tick: () => void): () => void {
   let timer: ReturnType<typeof setTimeout>;
@@ -34,11 +56,27 @@ export const clockWidget: Widget = {
   expandedOrder: 100, // a quiet footer under the other widgets
 
   renderCompact(root) {
+    // "Sat 28 | 5:35 PM": muted date, hairline divider, then the time with a small period.
+    const view = document.createElement('div');
+    view.className = 'cc';
+    const date = document.createElement('span');
+    date.className = 'cc-date';
+    const divider = document.createElement('span');
+    divider.className = 'cc-divider';
     const time = document.createElement('span');
-    time.className = 'clock-compact';
-    root.replaceChildren(time);
+    time.className = 'cc-time';
+    const period = document.createElement('span');
+    period.className = 'cc-period';
+    view.append(date, divider, time, period);
+    root.replaceChildren(view);
+
     return everyAligned(60_000, () => {
-      time.textContent = formatClock(new Date());
+      const now = new Date();
+      const parts = formatClockParts(now);
+      date.textContent = formatShortDate(now);
+      time.textContent = parts.time;
+      period.textContent = parts.period ?? '';
+      period.hidden = parts.period === undefined;
     });
   },
 

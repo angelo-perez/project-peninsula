@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inExpandedOrder, resolveWidgets } from './registry';
+import { inExpandedOrder, pickCompact, resolveWidgets } from './registry';
 import type { Widget } from './types';
 
 const noop = () => () => {};
@@ -8,6 +8,35 @@ const widget = (id: string, expandedOrder?: number): Widget => ({
   ...(expandedOrder === undefined ? {} : { expandedOrder }),
   renderCompact: noop,
   renderExpanded: noop,
+});
+const claimant = (id: string, priority: number): Widget => ({
+  ...widget(id),
+  compact: { priority, size: { width: 300, height: 48 }, observe: noop },
+});
+
+describe('pickCompact', () => {
+  it('falls back to the first widget when nothing is active', () => {
+    const widgets = [widget('clock'), claimant('player', 10)];
+    expect(pickCompact(widgets, new Set())?.id).toBe('clock');
+  });
+
+  it('prefers an active widget over the first one', () => {
+    const widgets = [widget('clock'), claimant('player', 10)];
+    expect(pickCompact(widgets, new Set(['player']))?.id).toBe('player');
+  });
+
+  it('takes the highest priority when several are active', () => {
+    const widgets = [widget('clock'), claimant('low', 1), claimant('high', 5)];
+    expect(pickCompact(widgets, new Set(['low', 'high']))?.id).toBe('high');
+  });
+
+  it('ignores an id that is active but has no compact spec', () => {
+    expect(pickCompact([widget('clock')], new Set(['clock']))?.id).toBe('clock');
+  });
+
+  it('is undefined with no widgets', () => {
+    expect(pickCompact([], new Set())).toBeUndefined();
+  });
 });
 
 describe('inExpandedOrder', () => {

@@ -26,10 +26,10 @@ Read `docs/ARCHITECTURE.md` (decisions, bridge channels, risks) and `docs/ROADMA
 
 ## Current state
 
-- Everything builds on Windows: `dotnet build` has 0 errors and one warning (CA1001 in `App`), 58 .NET tests and 28 UI tests pass.
+- Everything builds on Windows: `dotnet build` has 0 errors and one warning (CA1001 in `App`), 58 .NET tests and 54 UI tests pass.
 - The island runs: transparent glass pill with the Clock widget. It is click-through; **middle click** on it expands or collapses it, a click elsewhere dismisses it, `Win+Alt+P` (setting `toggleHotkey`) or the tray item hides and shows it. See ARCHITECTURE.md ADR-7.
-- Widgets: Clock and Now Playing (SMTC, ADR-8). Settings persist to `%APPDATA%\Peninsula\settings.json` but have no UI; an existing settings file will not list new widgets until `enabledWidgets` is edited.
-- Written but not yet confirmed by hand on Windows: Now Playing, autostart, fullscreen tucking, the hotkey and mouse hook.
+- Widgets: Clock and Now Playing (SMTC, ADR-8). While media plays, the compact pill becomes a spinning-disc player and the clock pill returns when idle (ADR-9). Design work without the host: `npm run dev`, then `__peninsulaMock.emit(...)` in the browser console. Settings persist to `%APPDATA%\Peninsula\settings.json` but have no UI; an existing settings file will not list new widgets until `enabledWidgets` is edited.
+- Written but not yet confirmed by hand on Windows: Now Playing (including the compact player pill and its idle CPU cost while playing), autostart, fullscreen tucking, the hotkey and mouse hook.
 - Quit other overlay apps (Navisle) when testing: they sit in the same spot and catch the clicks.
 - `Directory.Packages.props` has a floating `Microsoft.Web.WebView2` version; pin it.
 - `TreatWarningsAsErrors` is off in the two Windows projects (one CA1001 warning left in `App`); fix it and remove that line.

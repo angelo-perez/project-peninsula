@@ -111,6 +111,23 @@ session Windows calls current. Core owns the shape (`MediaState`, `MediaBridge`)
 - Without a platform service Core uses `NullMediaSessionService`, so the channels always answer.
 - Not done: seeking, shuffle/repeat, choosing between several sessions.
 
+### ADR-9: The compact pill belongs to whichever widget has something to show
+
+The compact island used to be hard-wired to the first widget (the clock). Now a widget can claim it while
+it is active: `Widget.compact = { priority, size, observe }`, and the island picks the highest-priority
+active widget (`pickCompact`), falling back to the first widget. Now Playing claims it (priority 10, a
+300x48 player pill: spinning disc with a progress ring, scrolling title, equalizer) while a session is
+playing, or paused for less than two minutes; after that the clock pill returns.
+
+- The pill grows and shrinks between owners with the normal CSS transition; the old view fades out first and
+  giving the pill back waits one second so a flapping source (browser tabs) does not make it jump.
+- Both Now Playing views read one shared `MediaStore` (`ui/src/widgets/mediaStore.ts`), so the host is asked
+  once and the compact and expanded views always agree. It also wakes listeners when a pause "expires".
+- The host window is unchanged (ADR-5): `island.setSize` reports the pill size, whichever widget owns it.
+- Animations are CSS only (transform/opacity), paused while the island is expanded or tucked, and switched
+  off by `prefers-reduced-motion` (the title falls back to an ellipsis).
+- In the browser mock, `__peninsulaMock.emit('media.changed', {...})` simulates playback for design work.
+
 ### ADR-6: Local-only data
 
 Settings live in `%APPDATA%\Peninsula\settings.json`. There is no account and no telemetry. Anything

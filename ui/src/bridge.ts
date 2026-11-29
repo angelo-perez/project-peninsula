@@ -77,11 +77,32 @@ export function createBridge(host: WebViewHost, timeoutMs = REQUEST_TIMEOUT_MS):
   };
 }
 
+/** The mock bridge, plus a way to play the host's side: push events as if the native app had sent them. */
+export interface MockBridge extends Bridge {
+  emit(channel: string, payload?: unknown): void;
+}
+
+/** A tiny generated cover so the disc and ring can be designed without real artwork. */
+const MOCK_ARTWORK =
+  'data:image/svg+xml;utf8,' +
+  encodeURIComponent(
+    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><defs>" +
+      "<linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#ff5f6d'/>" +
+      "<stop offset='1' stop-color='#3a47d5'/></linearGradient></defs>" +
+      "<rect width='64' height='64' fill='url(#g)'/><circle cx='22' cy='40' r='14' fill='#ffffff55'/></svg>",
+  );
+
 /**
  * Stand-in used when the UI runs in a normal browser (`npm run dev`), so the island can be
  * built and styled without the native host. Mirrors the host's channels with canned data.
+ * In the browser console, `__peninsulaMock.emit('media.changed', {...})` simulates playback changes.
  */
-export function createMockBridge(): Bridge {
+export function createMockBridge(): MockBridge {
+  const listeners = new Map<string, Set<(payload: unknown) => void>>();
+  const emit = (channel: string, payload?: unknown): void => {
+    listeners.get(channel)?.forEach((handler) => handler(payload));
+  };
+
   // A fake track so the Now Playing widget can be styled in a browser; play/pause flips it.
   const track = {
     title: 'Midnight City',
@@ -90,6 +111,7 @@ export function createMockBridge(): Bridge {
     isPlaying: true,
     positionSeconds: 62,
     durationSeconds: 244,
+    artworkDataUrl: MOCK_ARTWORK,
     canGoNext: true,
     canGoPrevious: true,
   };
@@ -107,6 +129,7 @@ export function createMockBridge(): Bridge {
     'media.getState': () => track,
     'media.playPause': () => {
       track.isPlaying = !track.isPlaying;
+      emit('media.changed', { ...track });
       return null;
     },
     'media.next': () => null,
@@ -122,12 +145,21 @@ export function createMockBridge(): Bridge {
         ? Promise.resolve(handler(payload) as T)
         : Promise.reject(new Error(`Mock bridge has no handler for '${channel}'.`));
     },
-    on: () => () => {},
+    on(channel, handler) {
+      let set = listeners.get(channel);
+      if (!set) listeners.set(channel, (set = new Set()));
+      set.add(handler);
+      return () => set.delete(handler);
+    },
+    emit,
   };
 }
 
 /** Real bridge inside WebView2, mock bridge everywhere else. */
 export function getBridge(): Bridge {
   const host = (globalThis as { chrome?: { webview?: WebViewHost } }).chrome?.webview;
-  return host ? createBridge(host) : createMockBridge();
+  if (host) return createBridge(host);
+  const mock = createMockBridge();
+  (globalThis as { __peninsulaMock?: MockBridge }).__peninsulaMock = mock;
+  return mock;
 }

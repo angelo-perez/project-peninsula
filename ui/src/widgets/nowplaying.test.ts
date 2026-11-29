@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { currentPosition, formatTrackTime, progressFraction, subtitle, type MediaState } from './nowplaying';
+import {
+  currentPosition,
+  formatTrackTime,
+  marqueeSpec,
+  progressFraction,
+  RING_CIRCUMFERENCE,
+  ringOffset,
+  subtitle,
+  type MediaState,
+} from './nowplaying';
 
 const track: MediaState = {
   title: 'Midnight City',
@@ -70,5 +79,37 @@ describe('subtitle', () => {
   it('skips missing parts', () => {
     expect(subtitle({ ...track, artist: undefined })).toBe('Spotify');
     expect(subtitle({ ...track, artist: undefined, sourceApp: undefined })).toBe('');
+  });
+});
+
+describe('ringOffset', () => {
+  it('draws none of the ring at 0 and all of it at 1', () => {
+    expect(ringOffset(0)).toBeCloseTo(RING_CIRCUMFERENCE);
+    expect(ringOffset(1)).toBe(0);
+  });
+
+  it('draws half the ring at 0.5', () => {
+    expect(ringOffset(0.5)).toBeCloseTo(RING_CIRCUMFERENCE / 2);
+  });
+
+  it('clamps and survives bad input', () => {
+    expect(ringOffset(2)).toBe(0);
+    expect(ringOffset(-1)).toBeCloseTo(RING_CIRCUMFERENCE);
+    expect(ringOffset(Number.NaN)).toBeCloseTo(RING_CIRCUMFERENCE);
+  });
+});
+
+describe('marqueeSpec', () => {
+  it('does not scroll a title that fits', () => {
+    expect(marqueeSpec(150, 200)).toBeNull();
+    expect(marqueeSpec(203, 200)).toBeNull(); // within the 4px tolerance
+  });
+
+  it('scrolls by the overflow, slower for longer titles', () => {
+    const short = marqueeSpec(240, 200)!;
+    const long = marqueeSpec(480, 200)!;
+    expect(short.shift).toBe(40);
+    expect(long.shift).toBe(280);
+    expect(long.seconds).toBeGreaterThan(short.seconds);
   });
 });
