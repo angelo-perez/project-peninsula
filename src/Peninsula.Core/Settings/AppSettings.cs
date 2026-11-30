@@ -14,6 +14,12 @@ public sealed record AppSettings
     /// <summary>Tuck the island into the screen edge while a fullscreen app or game is running.</summary>
     public bool HideOnFullscreen { get; init; } = true;
 
+    /// <summary>
+    /// Drive the player pill's equalizer bars from the audio the machine is playing (system output loopback,
+    /// computed locally, never recorded or sent). When off, the bars use a plain animation.
+    /// </summary>
+    public bool AudioVisualizer { get; init; } = true;
+
     /// <summary>Global shortcut that hides and shows the island, for example <c>Win+Alt+P</c>.</summary>
     public string ToggleHotkey { get; init; } = HotkeyBinding.Default.ToString();
 

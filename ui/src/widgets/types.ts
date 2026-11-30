@@ -1,8 +1,17 @@
 import type { Bridge } from '../bridge';
 import type { Size } from '../layout';
 
+/** Whether a view is on screen. Compact views use it to stop work nobody can see (for example listening to audio). */
+export interface Visibility {
+  isVisible(): boolean;
+  /** Calls `listener` whenever visibility changes. Returns an unsubscribe. */
+  subscribe(listener: (visible: boolean) => void): () => void;
+}
+
 export interface WidgetContext {
   bridge: Bridge;
+  /** Given to compact views: false while the island is expanded or tucked away. */
+  visibility?: Visibility;
 }
 
 /** Returned by render functions; call it to stop timers and remove listeners. */

@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
+using Peninsula.Core.Audio;
 using Peninsula.Core.Bridge;
 using Peninsula.Core.Media;
 using Peninsula.Core.Platform;
@@ -15,14 +16,21 @@ namespace Peninsula.Core;
 public sealed class PeninsulaApp
 {
     /// <param name="media">The platform's media session service; omitted means nothing is ever playing.</param>
-    public PeninsulaApp(ISettingsStore settingsStore, IAutostartService autostart, IMediaSessionService? media = null)
+    /// <param name="spectrum">The platform's audio spectrum source; omitted means the bars use a plain animation.</param>
+    public PeninsulaApp(
+        ISettingsStore settingsStore,
+        IAutostartService autostart,
+        IMediaSessionService? media = null,
+        ISpectrumSource? spectrum = null)
     {
         ArgumentNullException.ThrowIfNull(settingsStore);
         ArgumentNullException.ThrowIfNull(autostart);
 
         Media = media ?? new NullMediaSessionService();
+        Spectrum = new SpectrumController(spectrum ?? new NullSpectrumSource());
         Router = new BridgeRouter();
         MediaBridge.Register(Router, Media);
+        SpectrumBridge.Register(Router, Spectrum, settingsStore);
 
         Router.Register("app.getInfo", _ => new
         {
@@ -58,4 +66,10 @@ public sealed class PeninsulaApp
 
     /// <summary>The host listens to <see cref="IMediaSessionService.Changed"/> and posts <c>media.changed</c> events.</summary>
     public IMediaSessionService Media { get; }
+
+    /// <summary>
+    /// Decides when the audio spectrum is captured. The host forwards its <see cref="SpectrumController.Frame"/>
+    /// and <see cref="SpectrumController.AvailabilityChanged"/> events to the UI, and reports window visibility.
+    /// </summary>
+    public SpectrumController Spectrum { get; }
 }

@@ -17,6 +17,8 @@ public partial class App : Application
     private WindowsMouseHook? _mouse;
     private WindowsHotkeyService? _hotkey;
     private WindowsMediaSessionService? _media;
+    private WindowsSpectrumSource? _spectrum;
+    private PeninsulaApp? _core;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -39,7 +41,9 @@ public partial class App : Application
         var settings = Task.Run(() => _settings.LoadAsync()).GetAwaiter().GetResult();
 
         _media = new WindowsMediaSessionService();
-        var core = new PeninsulaApp(_settings, new WindowsAutostartService(), _media);
+        _spectrum = new WindowsSpectrumSource();
+        var core = new PeninsulaApp(_settings, new WindowsAutostartService(), _media, _spectrum);
+        _core = core;
         _window = new MainWindow(core, _fullscreen);
         _window.Show();
         _ = StartMediaAsync();
@@ -58,6 +62,8 @@ public partial class App : Application
     {
         _hotkey?.Dispose();
         _mouse?.Dispose();
+        _core?.Spectrum.Dispose();
+        _spectrum?.Dispose();
         _media?.Dispose();
         _tray?.Dispose();
         _fullscreen?.Dispose();

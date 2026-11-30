@@ -1,4 +1,12 @@
 import {
+  BAR_COUNT,
+  barScale,
+  getSpectrumStore,
+  orderBands,
+  snapToDevicePixels,
+  type SpectrumSnapshot,
+} from './spectrumStore';
+import {
   getMediaStore,
   isCompactActive,
   trackKey,
@@ -112,7 +120,7 @@ export function marqueeSpec(textWidth: number, boxWidth: number): { shift: numbe
 }
 
 /** Size of the compact player pill. Keep in sync with `.npc` in styles.css. */
-const COMPACT_PLAYER_SIZE = { width: 240, height: 38 } as const;
+const COMPACT_PLAYER_SIZE = { width: 208, height: 38 } as const;
 
 const ICONS = {
   previous: 'M6 6h2v12H6zM9.5 12l8.5 6V6z',
@@ -168,7 +176,7 @@ export const nowPlayingWidget: Widget = {
   },
 
   /** The compact player pill: spinning disc with a progress ring, scrolling title, equalizer. */
-  renderCompact(root, { bridge }) {
+  renderCompact(root, { bridge, visibility }) {
     const view = div('npc');
 
     const disc = div('npc-disc', view);
@@ -200,7 +208,6 @@ export const nowPlayingWidget: Widget = {
     const placeholder = div('npc-placeholder', record);
     placeholder.append(icon(ICONS.note));
     record.append(image);
-    div('npc-hole', record);
 
     const text = div('npc-text', view);
     const title = div('npc-title', text);
@@ -209,8 +216,19 @@ export const nowPlayingWidget: Widget = {
     title.append(titleText);
     const sub = div('npc-sub', text);
 
+    // Thin equalizer bars. Real audio drives them when the host can supply a spectrum; see paintBars.
     const eq = div('npc-eq', view);
-    for (let i = 0; i < 3; i++) eq.append(document.createElement('i'));
+    for (let i = 0; i < BAR_COUNT; i++) eq.append(document.createElement('i'));
+    const bars = [...eq.children] as HTMLElement[];
+
+    /** Bar and gap sizes that are whole device pixels, so the spacing is identical at any display scaling. */
+    const applyBarMetrics = (): void => {
+      const ratio = window.devicePixelRatio || 1;
+      eq.style.setProperty('--bar-width', `${snapToDevicePixels(2, ratio)}px`);
+      eq.style.setProperty('--bar-gap', `${snapToDevicePixels(2, ratio)}px`);
+    };
+    applyBarMetrics();
+    window.addEventListener('resize', applyBarMetrics); // moving to a screen with other scaling resizes the page
 
     root.replaceChildren(view);
 
@@ -219,6 +237,47 @@ export const nowPlayingWidget: Widget = {
     let flashTimer: ReturnType<typeof setTimeout> | undefined;
     let latest: MediaSnapshot | undefined;
     let disposed = false;
+
+    const spectrum = getSpectrumStore(bridge);
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let visible = visibility?.isVisible() ?? true;
+    let releaseSpectrum: (() => void) | undefined;
+
+    /**
+     * What the bars show: the real spectrum when the host supplies one ('live'), a plain animation when it cannot
+     * ('sim'), a still half-height row for reduced motion ('still'), and a flat baseline when nothing is playing
+     * or the host has not answered yet ('flat').
+     */
+    const paintBars = (snapshot: SpectrumSnapshot | undefined): void => {
+      const playing = latest?.state?.isPlaying === true;
+      let mode: 'flat' | 'live' | 'sim' | 'still' = 'flat';
+      if (playing && reducedMotion.matches) mode = 'still';
+      else if (playing && snapshot?.available === true) mode = 'live';
+      else if (playing && snapshot?.available === false) mode = 'sim';
+
+      eq.dataset.mode = mode;
+      const levels = orderBands(snapshot?.bands ?? []);
+      bars.forEach((barElement, i) => {
+        barElement.style.transform = mode === 'live' ? `scaleY(${barScale(levels[i] ?? 0)})` : '';
+      });
+    };
+
+    /** Listen to the audio only while the bars are on screen, moving, and allowed to. */
+    const syncSpectrum = (): void => {
+      const wanted = latest?.state?.isPlaying === true && visible && !reducedMotion.matches;
+      if (wanted && !releaseSpectrum) {
+        releaseSpectrum = spectrum.acquire(paintBars);
+      } else if (!wanted && releaseSpectrum) {
+        releaseSpectrum();
+        releaseSpectrum = undefined;
+      }
+      if (!wanted) paintBars(undefined);
+    };
+
+    const stopWatchingVisibility = visibility?.subscribe((nowVisible) => {
+      visible = nowVisible;
+      syncSpectrum();
+    });
 
     const paintRing = (): void => {
       const state = latest?.state;
@@ -288,6 +347,7 @@ export const nowPlayingWidget: Widget = {
       clearInterval(ticker);
       ticker = state?.isPlaying ? setInterval(paintRing, 1000) : undefined;
       paintRing();
+      syncSpectrum();
     };
 
     const unsubscribe = getMediaStore(bridge).subscribe(paint);
@@ -295,6 +355,10 @@ export const nowPlayingWidget: Widget = {
       disposed = true;
       clearInterval(ticker);
       clearTimeout(flashTimer);
+      releaseSpectrum?.();
+      releaseSpectrum = undefined;
+      stopWatchingVisibility?.();
+      window.removeEventListener('resize', applyBarMetrics);
       unsubscribe();
     };
   },

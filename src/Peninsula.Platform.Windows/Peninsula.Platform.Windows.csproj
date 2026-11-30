@@ -12,6 +12,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Peninsula.Core\Peninsula.Core.csproj" />
+    <PackageReference Include="NAudio.Wasapi" />
   </ItemGroup>
 
 </Project>

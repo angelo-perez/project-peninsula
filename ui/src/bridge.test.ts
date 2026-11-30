@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createBridge, createMockBridge, type WebViewHost } from './bridge';
 
 /** A fake WebView2 host that lets a test play the native side. */
@@ -122,5 +122,29 @@ describe('createMockBridge media', () => {
 
     await mock.request('media.selectSession', { sessionId: null });
     expect((await mock.request<{ sourceApp: string }>('media.getState')).sourceApp).toBe('Spotify');
+  });
+});
+
+describe('createMockBridge spectrum', () => {
+  it('streams bands only while asked, and says real bars are available', async () => {
+    vi.useFakeTimers();
+    try {
+      const mock = createMockBridge();
+      const frames: unknown[] = [];
+      mock.on('media.spectrum', (p) => frames.push(p));
+
+      const reply = await mock.request<{ available: boolean }>('media.setSpectrum', { active: true });
+      vi.advanceTimersByTime(100);
+      const whileOn = frames.length;
+      await mock.request('media.setSpectrum', { active: false });
+      vi.advanceTimersByTime(100);
+
+      expect(reply.available).toBe(true);
+      expect(whileOn).toBeGreaterThan(0);
+      expect(frames).toHaveLength(whileOn);
+      expect((frames[0] as { bands: number[] }).bands).toHaveLength(5);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

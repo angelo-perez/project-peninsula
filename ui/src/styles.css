@@ -445,16 +445,16 @@ body {
 }
 
 /* Compact player pill: spinning disc with a progress ring, scrolling title, equalizer.
-   Width is the pill (240px, see COMPACT_PLAYER_SIZE in nowplaying.ts) minus its 1px borders. */
+   Width is the pill (208px, see COMPACT_PLAYER_SIZE in nowplaying.ts) minus its 1px borders. */
 .npc {
   position: relative;
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: 9px;
-  width: 238px;
+  gap: 8px;
+  width: 206px;
   height: 100%;
-  padding: 0 14px 0 6px;
+  padding: 0 6px; /* the same on both sides; the disc and the bars are each given a 30px wing */
   overflow: hidden;
   border-radius: inherit;
   --accent: #fff;
@@ -528,22 +528,12 @@ body {
   fill: rgb(255 255 255 / 0.8);
 }
 
-/* The spindle hole of the record. */
-.npc-hole {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 5px;
-  height: 5px;
-  margin: -2.5px 0 0 -2.5px;
-  border-radius: 50%;
-  background: rgb(10 10 14 / 0.92);
-  box-shadow: 0 0 0 1.5px rgb(255 255 255 / 0.32);
-}
-
+/* Centred between the two wings, so a short title sits in the middle instead of leaving a hole on the right.
+   A title that is too wide overflows from its left edge and scrolls (see .npc-scroll). */
 .npc-text {
   flex: 1;
   min-width: 0;
+  text-align: center;
 }
 
 .npc-title {
@@ -579,43 +569,58 @@ body {
   color: var(--island-muted);
 }
 
+/* Five bars. data-mode says what drives them:
+   live  real audio, heights set from script (a short transition smooths the 30 fps frames)
+   sim   no audio available: a plain animation so "playing" still shows
+   still reduced motion: a static row
+   flat  paused, idle or not answered yet: a baseline */
 .npc-eq {
   flex: none;
   display: flex;
   align-items: flex-end;
-  gap: 2px;
-  width: 12px;
-  height: 12px;
+  justify-content: center;
+  gap: var(--bar-gap, 2px);
+  /* Same footprint as the disc (26px plus its 2px margins), so the two wings mirror each other and the
+     text between them is truly centred in the pill. The bars are narrower than the disc, centred in it. */
+  width: 30px;
+  height: 14px;
 }
 
 .npc-eq i {
-  flex: 1;
+  flex: none;
+  width: var(--bar-width, 2px);
   height: 100%;
-  border-radius: 1.5px;
+  border-radius: 999px; /* rounded caps */
   background: var(--accent);
   transform-origin: bottom;
-  animation: npc-eq 0.9s ease-in-out infinite;
+  transform: scaleY(0.2);
 }
 
-.npc-eq i:nth-child(2) {
-  animation-duration: 0.7s;
-  animation-delay: -0.3s;
+.npc-eq[data-mode='live'] i {
+  transition: transform 70ms linear;
+  will-change: transform;
 }
 
-.npc-eq i:nth-child(3) {
-  animation-duration: 1.1s;
-  animation-delay: -0.6s;
+.npc-eq[data-mode='sim'] i {
+  animation: npc-eq var(--eq-duration, 0.9s) ease-in-out infinite;
+  animation-delay: var(--eq-delay, 0s);
 }
+
+.npc-eq[data-mode='still'] i {
+  transform: scaleY(0.6);
+}
+
+/* Different speeds and offsets so the no-audio animation does not move in lockstep. */
+.npc-eq i:nth-child(1) { --eq-duration: 0.85s; --eq-delay: -0.2s; }
+.npc-eq i:nth-child(2) { --eq-duration: 0.65s; --eq-delay: -0.5s; }
+.npc-eq i:nth-child(3) { --eq-duration: 1s; --eq-delay: -0.1s; }
+.npc-eq i:nth-child(4) { --eq-duration: 0.7s; --eq-delay: -0.4s; }
+.npc-eq i:nth-child(5) { --eq-duration: 0.9s; --eq-delay: -0.7s; }
 
 /* Paused: the disc stops and dims, the bars go flat, the ring stays where it is. */
 .npc-paused .npc-record {
   animation-play-state: paused;
   filter: brightness(0.7) saturate(0.75);
-}
-
-.npc-paused .npc-eq i {
-  animation: none;
-  transform: scaleY(0.2);
 }
 
 .npc-paused .npc-ring-bar {
@@ -705,15 +710,11 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .npc-record,
-  .npc-eq i,
+  .npc-eq[data-mode='sim'] i,
   .npc-title.npc-scroll .npc-title-text,
   .npc-flash::before,
   .npc-flash .npc-disc {
     animation: none;
-  }
-
-  .npc-eq i {
-    transform: scaleY(0.6);
   }
 
   /* Without scrolling, fall back to the ordinary ellipsis. */

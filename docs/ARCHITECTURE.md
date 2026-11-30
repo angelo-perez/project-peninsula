@@ -62,7 +62,10 @@ defined in `BridgeMessage.cs` and mirrored in `ui/src/bridge.ts`. Channels so fa
 | `media.seek` | request | `{ positionSeconds }`: jump to a position (ignored when the source cannot seek) |
 | `media.toggleShuffle` / `media.cycleRepeat` | request | Flip shuffle; step repeat none, all, one (ignored when unsupported) |
 | `media.selectSession` | request | `{ sessionId }`: follow that player; a null or missing id goes back to following Windows |
+| `media.setSpectrum` | request | `{ active }`: start or stop the audio spectrum; answers `{ available }` (false: animate the bars without audio) |
 | `media.changed` | event | Playback changed: new track, play/pause, seek. Same shape as `media.getState` |
+| `media.spectrum` | event | `{ bands }`: 5 levels from 0 to 1 (bass first), about 30 per second, only while the UI asked for them |
+| `media.spectrumStatus` | event | `{ available }`: real bars became possible or impossible (for example capture failed) |
 | `host.fullscreenChanged` | event | A fullscreen app started or stopped |
 | `host.toggleRequested` | event | The user middle-clicked the island: expand or collapse |
 | `host.dismissRequested` | event | The user clicked elsewhere while expanded, or the island was hidden: collapse |
@@ -127,7 +130,7 @@ session Windows calls current. Core owns the shape (`MediaState`, `MediaBridge`)
 The compact island used to be hard-wired to the first widget (the clock). Now a widget can claim it while
 it is active: `Widget.compact = { priority, size, observe }`, and the island picks the highest-priority
 active widget (`pickCompact`), falling back to the first widget. Now Playing claims it (priority 10, a
-240x38 player pill: spinning disc with a progress ring, scrolling title, equalizer) while a session is
+208x38 player pill: spinning disc with a progress ring, scrolling title, equalizer) while a session is
 playing, or paused for less than two minutes; after that the clock pill returns.
 
 - The pill grows and shrinks between owners with the normal CSS transition; the old view fades out first and
@@ -138,6 +141,33 @@ playing, or paused for less than two minutes; after that the clock pill returns.
 - Animations are CSS only (transform/opacity), paused while the island is expanded or tucked, and switched
   off by `prefers-reduced-motion` (the title falls back to an ellipsis).
 - In the browser mock, `__peninsulaMock.emit('media.changed', {...})` simulates playback for design work.
+
+### ADR-10: Audio-reactive equalizer bars
+
+The five thin bars in the player pill follow the real audio, not a timer.
+
+```
+ WASAPI loopback (default output) -> mono ring buffer -> every ~33 ms: 2048-sample Hann FFT
+   -> 5 log bands (60 Hz-14 kHz, +3 dB per band tilt) -> dB to 0..1 -> attack/release smoothing
+   -> `media.spectrum { bands }` -> bars (scaleY, 70 ms transition)
+```
+
+- **Split.** Core owns the maths and the rules (`SpectrumAnalyzer`, `BandSmoother`, `SpectrumController`,
+  `SpectrumBridge`, all unit tested); `WindowsSpectrumSource` only supplies samples via NAudio (`NAudio.Wasapi`,
+  MIT, pinned in `Directory.Packages.props`, referenced from the Windows project only).
+- **Capture runs only while it is useful.** `SpectrumController` starts the source only while the UI asks for it
+  (`media.setSpectrum`), the island window is visible, and `audioVisualizer` is on. The UI asks only while the
+  compact player pill is on screen and something is playing (compact views get a `Visibility` hook from the
+  island), so expanding, tucking, hiding or pausing releases the audio device. The controller calls the source
+  outside its frame lock, because stopping the source may wait for its capture thread.
+- **Silence and devices.** WASAPI sends no packets in silence, so a timer, not the packets, drives the output and
+  the bars fall to zero. A change of the default output device restarts capture; repeated failures raise
+  `Failed`, the controller reports `available: false`, and the UI falls back to a plain CSS animation so
+  "playing" is still visible. Once everything has settled at zero only an occasional frame is sent.
+- **Privacy.** Loopback needs no microphone permission; samples are analysed in memory and dropped, never
+  stored or sent. It hears the whole output (not only the tracked player). The `audioVisualizer` setting
+  (default on) turns it off, and the README privacy section says so.
+- **Possible later:** per-app capture with Windows process loopback, to follow only the tracked player.
 
 ### ADR-6: Local-only data
 

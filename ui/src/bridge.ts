@@ -155,6 +155,25 @@ export function createMockBridge(): MockBridge {
   };
   let selected = 'spotify';
 
+  // A made-up spectrum while the UI is listening, so the equalizer can be designed without Windows.
+  let spectrumTimer: ReturnType<typeof setInterval> | undefined;
+  const setSpectrum = (active: boolean): void => {
+    clearInterval(spectrumTimer);
+    spectrumTimer = undefined;
+    if (!active) return;
+    let t = 0;
+    spectrumTimer = setInterval(() => {
+      t += 0.033;
+      const playing = tracks[selected]?.isPlaying === true;
+      const bands = Array.from({ length: 5 }, (_, i) =>
+        playing
+          ? Math.min(1, Math.max(0, 0.45 + 0.4 * Math.sin(t * (2 + i * 0.9) + i) * (1 - i * 0.06) + (Math.random() - 0.5) * 0.15))
+          : 0,
+      );
+      emit('media.spectrum', { bands });
+    }, 33);
+  };
+
   const current = (): MockTrack => tracks[selected] as MockTrack;
   const state = () => ({
     ...current(),
@@ -205,6 +224,10 @@ export function createMockBridge(): MockBridge {
       selected = id && tracks[id] ? id : 'spotify';
       emit('media.changed', state());
       return null;
+    },
+    'media.setSpectrum': (payload) => {
+      setSpectrum((payload as { active?: boolean } | undefined)?.active === true);
+      return { available: true };
     },
     'settings.update': (payload) => payload,
     'island.setSize': () => null,

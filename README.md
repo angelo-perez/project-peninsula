@@ -17,7 +17,7 @@ way: clicks pass straight through it to the apps underneath, and everything stay
 
 - **Compact pill.** Shows the time, with the date, in a small translucent capsule at the top centre of
   the primary screen. While something is playing it turns into a **player pill**: a spinning album disc
-  with a progress ring, the title (long titles scroll), the artist and app, and equalizer bars. After
+  with a progress ring, the title (long titles scroll), the artist and app, and thin equalizer bars that follow the audio. After
   about two minutes paused it goes back to the clock.
 - **Expanded panel.** Cover art, title, artist, previous / play-pause / next, a progress bar you can click or
   drag to seek, shuffle and repeat buttons (for players that support them), a switcher when several players
@@ -51,6 +51,7 @@ There is no settings screen yet. Settings live in `%APPDATA%\Peninsula\settings.
   "enabledWidgets": ["clock", "nowplaying"],
   "startWithWindows": false,
   "hideOnFullscreen": true,
+  "audioVisualizer": true,      // equalizer bars follow the audio; false uses a plain animation (see Privacy)
   "toggleHotkey": "Win+Alt+P"   // modifiers (Win, Ctrl, Alt, Shift) + a letter, digit, F1-F24 or Space
 }
 ```
@@ -60,6 +61,15 @@ There is no settings screen yet. Settings live in `%APPDATA%\Peninsula\settings.
 Everything is local: no account, no telemetry, no network calls. Cover art is read from Windows and shown,
 never uploaded. Anything that needs the network in the future (for example a weather widget) must be
 opt-in and documented first.
+
+**Listening to system audio.** The equalizer bars in the player pill follow the sound your speakers are
+playing. To do that Peninsula listens to the default output device (WASAPI "loopback", the same mechanism
+audio visualizers use; it needs no microphone permission and does not touch your microphone). It works out
+five loudness levels about 30 times a second and throws the audio away: nothing is recorded, stored or sent
+anywhere. It only runs while the player pill is on screen and something is playing, and it stops when the
+island is expanded, hidden or paused. Because it hears the whole output, the bars react to everything that is
+playing, not just the track shown. To turn it off, set `"audioVisualizer": false` (the bars then use a plain
+animation). The code is in [`WindowsSpectrumSource.cs`](src/Peninsula.Platform.Windows/WindowsSpectrumSource.cs).
 
 To spot the middle click on a click-through window, Peninsula installs a low-level mouse hook. It only
 looks at button presses, never records or stores them, and does nothing with them except decide whether

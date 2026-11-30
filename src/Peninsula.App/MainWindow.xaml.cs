@@ -27,6 +27,8 @@ public partial class MainWindow : Window
     private double _pillWidth, _pillHeight;     // the island as the page draws it (DIPs)
     private double _windowWidth, _windowHeight; // the window: the largest pill seen so far, never shrinks
     private bool _clickThrough = true; // starts click-through: only the expanded island takes real clicks
+    private float[]? _latestBands;
+    private int _spectrumPosting;
 
     public MainWindow(PeninsulaApp core, IFullscreenMonitor fullscreen)
     {
@@ -42,16 +44,45 @@ public partial class MainWindow : Window
         SourceInitialized += OnSourceInitialized;
         Loaded += async (_, _) => await InitializeWebViewAsync();
         _core.Media.Changed += OnMediaChanged;
+        _core.Spectrum.Frame += OnSpectrumFrame;
+        _core.Spectrum.AvailabilityChanged += OnSpectrumAvailabilityChanged;
         Closed += (_, _) =>
         {
             _fullscreen.FullscreenChanged -= OnFullscreenChanged;
             _core.Media.Changed -= OnMediaChanged;
+            _core.Spectrum.Frame -= OnSpectrumFrame;
+            _core.Spectrum.AvailabilityChanged -= OnSpectrumAvailabilityChanged;
         };
     }
 
     /// <summary>Raised on a thread-pool thread by the media service; the web message must go out on the UI thread.</summary>
     private void OnMediaChanged(object? sender, MediaState? state) =>
         Dispatcher.InvokeAsync(() => WebView.CoreWebView2?.PostWebMessageAsJson(MediaBridge.CreateChangedEvent(state)));
+
+    /// <summary>
+    /// About 30 frames a second from the audio thread. Only the newest frame matters, so if the UI thread has not
+    /// delivered the previous one yet this one replaces it instead of queueing behind it.
+    /// </summary>
+    private void OnSpectrumFrame(object? sender, float[] bands)
+    {
+        Volatile.Write(ref _latestBands, bands);
+        if (Interlocked.Exchange(ref _spectrumPosting, 1) == 1)
+        {
+            return;
+        }
+
+        Dispatcher.InvokeAsync(() =>
+        {
+            Volatile.Write(ref _spectrumPosting, 0);
+            if (Volatile.Read(ref _latestBands) is { } latest)
+            {
+                WebView.CoreWebView2?.PostWebMessageAsJson(SpectrumBridge.CreateFrameEvent(latest));
+            }
+        });
+    }
+
+    private void OnSpectrumAvailabilityChanged(object? sender, bool available) =>
+        Dispatcher.InvokeAsync(() => WebView.CoreWebView2?.PostWebMessageAsJson(SpectrumBridge.CreateStatusEvent(available)));
 
     private void OnSourceInitialized(object? sender, EventArgs e)
     {
@@ -118,11 +149,13 @@ public partial class MainWindow : Window
             SetClickThrough(true);
             PostEvent("host.dismissRequested");
             Hide();
+            _core.Spectrum.SetHostVisible(false); // nobody can see the bars: stop listening to the audio
         }
         else
         {
             Show();
             ApplyExtendedStyle();
+            _core.Spectrum.SetHostVisible(true);
         }
     }
 

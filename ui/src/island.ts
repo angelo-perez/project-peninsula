@@ -1,7 +1,7 @@
 import type { Bridge } from './bridge';
 import { SIZES, TRANSITION_MS, type IslandState, type Size } from './layout';
 import { inExpandedOrder, pickCompact } from './widgets/registry';
-import type { Disposer, Widget } from './widgets/types';
+import type { Disposer, Visibility, Widget } from './widgets/types';
 
 /** How long a widget that stopped being active keeps the compact pill, so quick flapping does not make it jump. */
 const COMPACT_RELEASE_DELAY_MS = 1000;
@@ -37,6 +37,19 @@ export class Island {
   private swapTimer: ReturnType<typeof setTimeout> | undefined;
   private shrinkTimer: ReturnType<typeof setTimeout> | undefined;
   private fullscreen = false;
+  private readonly visibilityListeners = new Set<(visible: boolean) => void>();
+  private compactVisible = true;
+
+  /** Handed to compact views so they can pause work while the pill is not showing. */
+  private readonly compactVisibility: Visibility = {
+    isVisible: () => this.compactVisible,
+    subscribe: (listener) => {
+      this.visibilityListeners.add(listener);
+      return () => {
+        this.visibilityListeners.delete(listener);
+      };
+    },
+  };
 
   constructor(
     private readonly root: HTMLElement,
@@ -138,9 +151,16 @@ export class Island {
     this.pill.style.width = `${this.size.width}px`;
     this.pill.style.height = `${this.size.height}px`;
     this.pill.dataset.state = state;
+    this.setCompactVisible(state === 'compact');
 
     if (state === 'expanded') this.mountExpanded();
     else this.unmountExpanded();
+  }
+
+  private setCompactVisible(visible: boolean): void {
+    if (visible === this.compactVisible) return;
+    this.compactVisible = visible;
+    this.visibilityListeners.forEach((listener) => listener(visible));
   }
 
   /** Widgets that can claim the compact pill tell us when they have something to show. */
@@ -198,7 +218,7 @@ export class Island {
     this.compactEl.replaceChildren();
     const owner = this.compactOwner;
     if (!owner) return;
-    this.compactDisposers.push(owner.renderCompact(this.compactEl, { bridge: this.bridge }));
+    this.compactDisposers.push(owner.renderCompact(this.compactEl, { bridge: this.bridge, visibility: this.compactVisibility }));
   }
 
   private mountExpanded(): void {
