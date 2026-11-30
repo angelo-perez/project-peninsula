@@ -22,6 +22,7 @@ Read `docs/ARCHITECTURE.md` (decisions, bridge channels, risks) and `docs/ROADMA
 
 - `dotnet build` / `dotnet test` (needs the .NET 10 SDK on Windows)
 - `cd ui && npm run typecheck && npm test && npm run build`
+- Installer: `dotnet publish src/Peninsula.App -c Release -r win-x64 --self-contained true -o publish/win-x64`, then `ISCC /DAppVersion=0.1.0 installer\Peninsula.iss` (Inno Setup 6; per-user, no admin). Output goes to `publish/` (git-ignored). Add `/DTesting=1` to skip the "app is running" check when testing an install while a copy is open. Never change the `AppId` GUID in the script.
 - Dev with hot reload: `npm run dev` in `ui/`, then `PENINSULA_UI_URL=http://localhost:5173/` and `dotnet run --project src/Peninsula.App`
 
 ## Current state

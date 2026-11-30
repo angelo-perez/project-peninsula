@@ -76,6 +76,28 @@ looks at button presses, never records or stores them, and does nothing with the
 the click is on the island. Some security tools flag any such hook; the code is in
 [`WindowsMouseHook.cs`](src/Peninsula.Platform.Windows/WindowsMouseHook.cs) if you want to check.
 
+## Install
+
+Peninsula ships as a normal Windows installer, `Peninsula-Setup-<version>-win-x64.exe`. It installs for your user
+only (no administrator prompt), adds a Start menu shortcut and an uninstaller in Windows' Apps list, and can
+start Peninsula when you sign in. Your settings in `%APPDATA%\Peninsula` are never touched by installing or
+uninstalling. It needs Windows 10 (1809+) or Windows 11 on a 64-bit PC, and carries its own .NET runtime.
+
+Until a release is published on the Releases page, build the installer yourself (needs the .NET 10 SDK,
+Node.js and [Inno Setup 6](https://jrsoftware.org/isinfo.php)):
+
+```powershell
+cd ui; npm install; npm run build; cd ..
+dotnet publish src/Peninsula.App -c Release -r win-x64 --self-contained true -o publish/win-x64
+& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" /DAppVersion=0.1.0 installer\Peninsula.iss
+```
+
+The installer is written to `publish\Peninsula-Setup-0.1.0-win-x64.exe`. (If Inno Setup is installed for all
+users, `ISCC.exe` is under `C:\Program Files (x86)\Inno Setup 6` instead.)
+
+The installer is not code-signed, so Windows SmartScreen may say "unknown publisher". Choose **More info**,
+then **Run anyway**.
+
 ## Getting started
 
 Requirements: **Windows 10 (1809+) or Windows 11**, the [.NET 10 SDK](https://dotnet.microsoft.com/download),
