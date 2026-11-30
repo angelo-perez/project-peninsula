@@ -1,5 +1,7 @@
+using System.Runtime.InteropServices;
 using Peninsula.Core.Media;
 using Peninsula.Core.Platform;
+using Windows.Media;
 using Windows.Media.Control;
 using Windows.Storage.Streams;
 
@@ -8,7 +10,8 @@ namespace Peninsula.Platform.Windows;
 /// <summary>
 /// Reads what Windows is playing through the System Media Transport Controls
 /// (<see cref="GlobalSystemMediaTransportControlsSessionManager"/>): Spotify, browsers, media players.
-/// Windows picks the "current" session (the one the user last interacted with); this follows it.
+/// By default it follows the session Windows calls current (the one the user last interacted with); the
+/// user can pin another player with <see cref="SelectSessionAsync"/>.
 /// <para>Call <see cref="StartAsync"/> once. SMTC raises events on thread-pool threads and often several
 /// at once, so they are coalesced into one refresh. Everything stays local.</para>
 /// </summary>
@@ -18,10 +21,12 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
     private const ulong MaxArtworkBytes = 1_500_000;
 
     private readonly Lock _sync = new();
+    private readonly Lock _attachGate = new();
     private readonly SemaphoreSlim _refreshGate = new(1, 1);
 
     private GlobalSystemMediaTransportControlsSessionManager? _manager;
     private GlobalSystemMediaTransportControlsSession? _session;
+    private string? _pinnedId;
     private CancellationTokenSource? _pendingRefresh;
     private MediaState? _current;
     private string? _artworkKey;
@@ -36,8 +41,9 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
     public async Task StartAsync()
     {
         _manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
-        _manager.CurrentSessionChanged += OnCurrentSessionChanged;
-        Attach(_manager.GetCurrentSession());
+        _manager.CurrentSessionChanged += OnManagerChanged;
+        _manager.SessionsChanged += OnManagerChanged;
+        Reattach();
         await RefreshAsync().ConfigureAwait(false);
     }
 
@@ -49,6 +55,51 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
 
     public Task PreviousAsync(CancellationToken cancellationToken = default) =>
         ControlAsync(session => session.TrySkipPreviousAsync().AsTask(cancellationToken));
+
+    public Task SeekAsync(TimeSpan position, CancellationToken cancellationToken = default) =>
+        ControlAsync(session =>
+        {
+            // The timeline's own start is the zero point (normally zero); never ask past the end.
+            var timeline = session.GetTimelineProperties();
+            var target = timeline.StartTime + position;
+            if (timeline.EndTime > timeline.StartTime && target > timeline.EndTime)
+            {
+                target = timeline.EndTime;
+            }
+
+            return session.TryChangePlaybackPositionAsync(target.Ticks).AsTask(cancellationToken);
+        });
+
+    public Task ToggleShuffleAsync(CancellationToken cancellationToken = default) =>
+        ControlAsync(session =>
+        {
+            var active = session.GetPlaybackInfo().IsShuffleActive ?? false;
+            return session.TryChangeShuffleActiveAsync(!active).AsTask(cancellationToken);
+        });
+
+    public Task CycleRepeatAsync(CancellationToken cancellationToken = default) =>
+        ControlAsync(session =>
+        {
+            // none -> all -> one -> none, the order most players use.
+            var next = (session.GetPlaybackInfo().AutoRepeatMode ?? MediaPlaybackAutoRepeatMode.None) switch
+            {
+                MediaPlaybackAutoRepeatMode.None => MediaPlaybackAutoRepeatMode.List,
+                MediaPlaybackAutoRepeatMode.List => MediaPlaybackAutoRepeatMode.Track,
+                _ => MediaPlaybackAutoRepeatMode.None,
+            };
+            return session.TryChangeAutoRepeatModeAsync(next).AsTask(cancellationToken);
+        });
+
+    public async Task SelectSessionAsync(string? sessionId, CancellationToken cancellationToken = default)
+    {
+        lock (_sync)
+        {
+            _pinnedId = string.IsNullOrWhiteSpace(sessionId) ? null : sessionId;
+        }
+
+        Reattach();
+        await RefreshAsync().ConfigureAwait(false);
+    }
 
     public void Dispose()
     {
@@ -62,10 +113,15 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
 
         if (_manager is not null)
         {
-            _manager.CurrentSessionChanged -= OnCurrentSessionChanged;
+            _manager.CurrentSessionChanged -= OnManagerChanged;
+            _manager.SessionsChanged -= OnManagerChanged;
         }
 
-        Detach();
+        lock (_attachGate)
+        {
+            Detach();
+        }
+
         _refreshGate.Dispose();
     }
 
@@ -86,32 +142,77 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
         {
             await command(session).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        catch (Exception ex) when (ex is InvalidOperationException or COMException)
         {
             // The app closed between the click and the command; the next refresh drops the session.
             System.Diagnostics.Debug.WriteLine($"Media command failed: {ex.Message}");
         }
     }
 
-    private void OnCurrentSessionChanged(GlobalSystemMediaTransportControlsSessionManager sender, object args)
+    private void OnManagerChanged(GlobalSystemMediaTransportControlsSessionManager sender, object args)
     {
-        Attach(sender.GetCurrentSession());
+        Reattach();
         ScheduleRefresh();
     }
 
-    private void Attach(GlobalSystemMediaTransportControlsSession? session)
+    /// <summary>
+    /// Makes sure we follow the right session: the pinned one while it is open, otherwise the one Windows
+    /// calls current. A pinned player that closed releases the pin.
+    /// </summary>
+    private void Reattach()
     {
-        Detach();
-        lock (_sync)
+        var manager = _manager;
+        if (manager is null)
         {
-            _session = session;
+            return;
         }
 
-        if (session is not null)
+        lock (_attachGate)
         {
-            session.MediaPropertiesChanged += OnSessionChanged;
-            session.PlaybackInfoChanged += OnSessionChanged;
-            session.TimelinePropertiesChanged += OnSessionChanged;
+            string? pinned;
+            lock (_sync)
+            {
+                pinned = _pinnedId;
+            }
+
+            GlobalSystemMediaTransportControlsSession? chosen = null;
+            if (pinned is not null)
+            {
+                chosen = manager.GetSessions().FirstOrDefault(s => s.SourceAppUserModelId == pinned);
+                if (chosen is null)
+                {
+                    lock (_sync)
+                    {
+                        _pinnedId = null;
+                    }
+                }
+            }
+
+            chosen ??= manager.GetCurrentSession();
+
+            GlobalSystemMediaTransportControlsSession? existing;
+            lock (_sync)
+            {
+                existing = _session;
+            }
+
+            if (existing?.SourceAppUserModelId == chosen?.SourceAppUserModelId)
+            {
+                return;
+            }
+
+            Detach();
+            lock (_sync)
+            {
+                _session = chosen;
+            }
+
+            if (chosen is not null)
+            {
+                chosen.MediaPropertiesChanged += OnSessionChanged;
+                chosen.PlaybackInfoChanged += OnSessionChanged;
+                chosen.TimelinePropertiesChanged += OnSessionChanged;
+            }
         }
     }
 
@@ -222,7 +323,8 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
 
             position = TimeSpan.FromTicks(Math.Clamp(position.Ticks, 0, duration > TimeSpan.Zero ? duration.Ticks : long.MaxValue));
 
-            var app = SourceAppName.Friendly(session.SourceAppUserModelId);
+            var id = session.SourceAppUserModelId;
+            var app = SourceAppName.Friendly(id);
             var key = $"{app}|{properties.Artist}|{properties.Title}";
             if (key != _artworkKey)
             {
@@ -230,6 +332,7 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
                 _artworkKey = key;
             }
 
+            var controls = playback.Controls;
             return new MediaState(
                 NullIfEmpty(properties.Title),
                 NullIfEmpty(properties.Artist),
@@ -238,16 +341,63 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
                 position,
                 duration,
                 _artworkUrl,
-                playback.Controls.IsNextEnabled,
-                playback.Controls.IsPreviousEnabled);
+                controls.IsNextEnabled,
+                controls.IsPreviousEnabled,
+                CanSeek: controls.IsPlaybackPositionEnabled && duration > TimeSpan.Zero,
+                Shuffle: controls.IsShuffleEnabled ? playback.IsShuffleActive ?? false : null,
+                Repeat: controls.IsRepeatEnabled ? ToRepeatMode(playback.AutoRepeatMode) : null,
+                SessionId: id,
+                Sessions: await ReadSessionsAsync().ConfigureAwait(false));
         }
-        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        catch (Exception ex) when (ex is InvalidOperationException or COMException)
         {
             // The session ended mid-read. A CurrentSessionChanged event follows; show nothing until then.
             System.Diagnostics.Debug.WriteLine($"Media refresh failed: {ex.Message}");
             return null;
         }
     }
+
+    /// <summary>Every player with a media session, once per app, for the switcher.</summary>
+    private async Task<List<MediaSessionInfo>> ReadSessionsAsync()
+    {
+        var sessions = new List<MediaSessionInfo>();
+        var manager = _manager;
+        if (manager is null)
+        {
+            return sessions;
+        }
+
+        foreach (var session in manager.GetSessions())
+        {
+            try
+            {
+                var id = session.SourceAppUserModelId;
+                if (sessions.Exists(existing => existing.Id == id))
+                {
+                    continue;
+                }
+
+                var properties = await session.TryGetMediaPropertiesAsync();
+                var playing = session.GetPlaybackInfo().PlaybackStatus
+                    == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+                sessions.Add(new MediaSessionInfo(id, SourceAppName.Friendly(id) ?? id, playing, NullIfEmpty(properties.Title)));
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or COMException)
+            {
+                // That player closed while we were reading; leave it out.
+                System.Diagnostics.Debug.WriteLine($"Skipping a closed media session: {ex.Message}");
+            }
+        }
+
+        return sessions;
+    }
+
+    private static RepeatMode ToRepeatMode(MediaPlaybackAutoRepeatMode? mode) => mode switch
+    {
+        MediaPlaybackAutoRepeatMode.Track => RepeatMode.Track,
+        MediaPlaybackAutoRepeatMode.List => RepeatMode.List,
+        _ => RepeatMode.None,
+    };
 
     private static async Task<string?> ReadArtworkAsync(IRandomAccessStreamReference? thumbnail)
     {
@@ -272,7 +422,7 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
             var type = string.IsNullOrEmpty(stream.ContentType) ? "image/png" : stream.ContentType;
             return $"data:{type};base64,{Convert.ToBase64String(bytes)}";
         }
-        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException
+        catch (Exception ex) when (ex is InvalidOperationException or COMException
                                        or IOException or UnauthorizedAccessException)
         {
             return null; // No artwork is fine: the widget shows a placeholder.

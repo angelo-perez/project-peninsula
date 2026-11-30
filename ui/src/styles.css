@@ -1,3 +1,15 @@
+/* The colour of what is playing, taken from the cover. Registered so it fades between tracks. */
+@property --accent {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #fff;
+}
+
+/* Class selectors below set display; this keeps the hidden attribute meaning hidden. */
+[hidden] {
+  display: none !important;
+}
+
 /* Registered so the tint can animate when the island opens (a plain custom property cannot). */
 @property --glass-tint {
   syntax: '<color>';
@@ -183,6 +195,8 @@ body {
   column-gap: 12px;
   row-gap: 6px;
   align-items: center;
+  --accent: #fff;
+  transition: --accent 500ms ease-out;
 }
 
 .np-art {
@@ -192,6 +206,7 @@ body {
   border-radius: 10px;
   overflow: hidden;
   background: linear-gradient(135deg, rgb(255 255 255 / 0.18), rgb(255 255 255 / 0.06));
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 38%, transparent);
 }
 
 .np-art img {
@@ -219,9 +234,58 @@ body {
 }
 
 .np-sub {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   margin-top: 2px;
   font-size: 12px;
   color: var(--island-muted);
+}
+
+.np-artist {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The app name; with several players open it becomes a button that switches to the next one. */
+.np-player {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 45%;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 16px;
+  cursor: default;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+
+.np-artist:not(:empty) + .np-player::before {
+  content: '·';
+  margin-right: 3px;
+}
+
+.np-player svg {
+  width: 12px;
+  height: 12px;
+  fill: currentColor;
+}
+
+.np-player.np-player-multi {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  cursor: pointer;
+}
+
+.np-player.np-player-multi:hover {
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
 }
 
 .np-idle .np-title {
@@ -262,7 +326,7 @@ body {
 .np-button.np-main {
   width: 38px;
   height: 38px;
-  background: rgb(255 255 255 / 0.16);
+  background: color-mix(in srgb, var(--accent) 24%, rgb(255 255 255 / 0.1));
 }
 
 .np-button.np-main svg {
@@ -294,22 +358,90 @@ body {
   color: var(--island-muted);
 }
 
-.np-time:last-child {
+/* Players with shuffle or repeat get a button at each end. */
+.np-progress.np-with-modes {
+  grid-template-columns: 22px 38px 1fr 38px 22px;
+  column-gap: 6px;
+}
+
+.np-duration {
   text-align: right;
 }
 
+.np-button.np-mode {
+  width: 22px;
+  height: 22px;
+  opacity: 0.6;
+}
+
+.np-button.np-mode svg {
+  width: 15px;
+  height: 15px;
+}
+
+.np-button.np-mode.on {
+  color: var(--accent);
+  opacity: 1;
+}
+
+/* A taller hit area than the 4px bar, so it is easy to click and drag. */
+.np-seek {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 18px;
+  cursor: pointer;
+  outline: none;
+  touch-action: none;
+}
+
+.np-seek.np-readonly {
+  cursor: default;
+}
+
+.np-seek:focus-visible .np-bar {
+  outline: 1px solid var(--accent);
+  outline-offset: 3px;
+}
+
 .np-bar {
+  width: 100%;
   height: 4px;
   border-radius: 2px;
   background: rgb(255 255 255 / 0.2);
   overflow: hidden;
+  transition: height 120ms ease-out;
+}
+
+.np-seek:not(.np-readonly):hover .np-bar {
+  height: 6px;
 }
 
 .np-fill {
   height: 100%;
-  background: var(--island-fg);
+  background: var(--accent);
   transform-origin: left center;
   transform: scaleX(0);
+}
+
+.np-thumb {
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.5);
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+  pointer-events: none;
+}
+
+.np-seek:not(.np-readonly):hover .np-thumb,
+.np-seek:not(.np-readonly):focus-visible .np-thumb,
+.np-seek:not(.np-readonly):active .np-thumb {
+  opacity: 1;
 }
 
 /* Compact player pill: spinning disc with a progress ring, scrolling title, equalizer.
@@ -325,6 +457,8 @@ body {
   padding: 0 14px 0 6px;
   overflow: hidden;
   border-radius: inherit;
+  --accent: #fff;
+  transition: --accent 500ms ease-out;
 }
 
 .npc-disc {
@@ -348,7 +482,7 @@ body {
 }
 
 .npc-ring-bar {
-  stroke: #fff;
+  stroke: var(--accent);
   /* One tick per second: a linear 1s transition makes the ring move continuously. */
   transition: stroke-dashoffset 1s linear;
 }
@@ -458,7 +592,7 @@ body {
   flex: 1;
   height: 100%;
   border-radius: 1.5px;
-  background: rgb(255 255 255 / 0.85);
+  background: var(--accent);
   transform-origin: bottom;
   animation: npc-eq 0.9s ease-in-out infinite;
 }
@@ -485,7 +619,8 @@ body {
 }
 
 .npc-paused .npc-ring-bar {
-  stroke: rgb(255 255 255 / 0.6);
+  stroke: var(--accent);
+  opacity: 0.6;
 }
 
 .npc-idle .npc-title {

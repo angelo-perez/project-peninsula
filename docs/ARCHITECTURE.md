@@ -59,6 +59,9 @@ defined in `BridgeMessage.cs` and mirrored in `ui/src/bridge.ts`. Channels so fa
 | `island.setInteractive` | request | `{ interactive }`: accept real clicks (expanded) or be click-through (compact, tucked) |
 | `media.getState` | request | Current track (no payload when nothing is playing) |
 | `media.playPause` / `media.next` / `media.previous` | request | Transport controls for the active media session |
+| `media.seek` | request | `{ positionSeconds }`: jump to a position (ignored when the source cannot seek) |
+| `media.toggleShuffle` / `media.cycleRepeat` | request | Flip shuffle; step repeat none, all, one (ignored when unsupported) |
+| `media.selectSession` | request | `{ sessionId }`: follow that player; a null or missing id goes back to following Windows |
 | `media.changed` | event | Playback changed: new track, play/pause, seek. Same shape as `media.getState` |
 | `host.fullscreenChanged` | event | A fullscreen app started or stopped |
 | `host.toggleRequested` | event | The user middle-clicked the island: expand or collapse |
@@ -109,7 +112,15 @@ session Windows calls current. Core owns the shape (`MediaState`, `MediaBridge`)
   timer that only runs while playing. No polling in the host.
 - Cover art is read once per track and sent as a `data:` URL (capped at 1.5 MB). It stays on the machine.
 - Without a platform service Core uses `NullMediaSessionService`, so the channels always answer.
-- Not done: seeking, shuffle/repeat, choosing between several sessions.
+- **Seek, shuffle, repeat.** `MediaState` says what the source supports (`CanSeek`, `Shuffle` and `Repeat` are
+  null when absent), and the UI only draws controls for those. Seeking is a draggable, keyboard-accessible
+  slider; seek, shuffle and repeat answer instantly in the UI and the host's `media.changed` confirms them.
+- **Several players.** `Sessions` lists every player Windows knows (once per app). By default we follow the
+  session Windows calls current; `SelectSessionAsync` pins another one, and the pin releases itself when that
+  player closes. In the expanded view the app name becomes a switcher when more than one player is open.
+- **Accent colour.** The UI reads a dominant colour from the cover art once per cover (a 24x24 canvas sample,
+  `accent.ts`) and tints the ring, equalizer, progress bar and play button with it. Grey, black or white art
+  gives no accent, so the island stays white. Nothing about it leaves the page.
 
 ### ADR-9: The compact pill belongs to whichever widget has something to show
 

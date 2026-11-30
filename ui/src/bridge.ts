@@ -82,19 +82,39 @@ export interface MockBridge extends Bridge {
   emit(channel: string, payload?: unknown): void;
 }
 
-/** A tiny generated cover so the disc and ring can be designed without real artwork. */
-const MOCK_ARTWORK =
-  'data:image/svg+xml;utf8,' +
-  encodeURIComponent(
-    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><defs>" +
-      "<linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#ff5f6d'/>" +
-      "<stop offset='1' stop-color='#3a47d5'/></linearGradient></defs>" +
-      "<rect width='64' height='64' fill='url(#g)'/><circle cx='22' cy='40' r='14' fill='#ffffff55'/></svg>",
+/** A tiny generated cover so the disc, ring and accent colour can be designed without real artwork. */
+function mockArtwork(from: string, to: string): string {
+  return (
+    'data:image/svg+xml;utf8,' +
+    encodeURIComponent(
+      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><defs>" +
+        `<linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='${from}'/>` +
+        `<stop offset='1' stop-color='${to}'/></linearGradient></defs>` +
+        "<rect width='64' height='64' fill='url(#g)'/><circle cx='22' cy='40' r='14' fill='#ffffff55'/></svg>",
+    )
   );
+}
+
+interface MockTrack {
+  title: string;
+  artist: string;
+  sourceApp: string;
+  sessionId: string;
+  isPlaying: boolean;
+  positionSeconds: number;
+  durationSeconds: number;
+  artworkDataUrl: string;
+  canGoNext: boolean;
+  canGoPrevious: boolean;
+  canSeek: boolean;
+  shuffle?: boolean;
+  repeat?: 'none' | 'track' | 'list';
+}
 
 /**
  * Stand-in used when the UI runs in a normal browser (`npm run dev`), so the island can be
- * built and styled without the native host. Mirrors the host's channels with canned data.
+ * built and styled without the native host. Mirrors the host's channels with canned data: two
+ * players (one with shuffle, repeat and seeking, one without) to design the switcher against.
  * In the browser console, `__peninsulaMock.emit('media.changed', {...})` simulates playback changes.
  */
 export function createMockBridge(): MockBridge {
@@ -103,18 +123,55 @@ export function createMockBridge(): MockBridge {
     listeners.get(channel)?.forEach((handler) => handler(payload));
   };
 
-  // A fake track so the Now Playing widget can be styled in a browser; play/pause flips it.
-  const track = {
-    title: 'Midnight City',
-    artist: 'M83',
-    sourceApp: 'Spotify',
-    isPlaying: true,
-    positionSeconds: 62,
-    durationSeconds: 244,
-    artworkDataUrl: MOCK_ARTWORK,
-    canGoNext: true,
-    canGoPrevious: true,
+  const tracks: Record<string, MockTrack> = {
+    spotify: {
+      title: 'Midnight City',
+      artist: 'M83',
+      sourceApp: 'Spotify',
+      sessionId: 'spotify',
+      isPlaying: true,
+      positionSeconds: 62,
+      durationSeconds: 244,
+      artworkDataUrl: mockArtwork('#ff5f6d', '#3a47d5'),
+      canGoNext: true,
+      canGoPrevious: true,
+      canSeek: true,
+      shuffle: false,
+      repeat: 'none',
+    },
+    brave: {
+      title: "Don't Waste Your Money: The Best Budget Controllers of 2026",
+      artist: 'Deegital Tech',
+      sourceApp: 'Brave',
+      sessionId: 'brave',
+      isPlaying: true,
+      positionSeconds: 5,
+      durationSeconds: 691,
+      artworkDataUrl: mockArtwork('#11998e', '#38ef7d'),
+      canGoNext: true,
+      canGoPrevious: false,
+      canSeek: false,
+    },
   };
+  let selected = 'spotify';
+
+  const current = (): MockTrack => tracks[selected] as MockTrack;
+  const state = () => ({
+    ...current(),
+    sessions: Object.values(tracks).map((t) => ({
+      id: t.sessionId,
+      appName: t.sourceApp,
+      isPlaying: t.isPlaying,
+      title: t.title,
+    })),
+  });
+  /** Changes the current track like the host would, then tells the UI. */
+  const change = (mutate: (track: MockTrack) => void): null => {
+    mutate(current());
+    emit('media.changed', state());
+    return null;
+  };
+
   const handlers: Record<string, (payload: unknown) => unknown> = {
     'app.getInfo': () => ({ name: 'Peninsula (browser mock)', version: '0.0.0-dev' }),
     'widgets.list': () => [
@@ -126,14 +183,29 @@ export function createMockBridge(): MockBridge {
       startWithWindows: false,
       hideOnFullscreen: true,
     }),
-    'media.getState': () => track,
-    'media.playPause': () => {
-      track.isPlaying = !track.isPlaying;
-      emit('media.changed', { ...track });
-      return null;
-    },
+    'media.getState': () => state(),
+    'media.playPause': () => change((t) => void (t.isPlaying = !t.isPlaying)),
     'media.next': () => null,
     'media.previous': () => null,
+    'media.seek': (payload) =>
+      change((t) => {
+        const seconds = (payload as { positionSeconds?: number } | undefined)?.positionSeconds;
+        if (t.canSeek && typeof seconds === 'number') t.positionSeconds = seconds;
+      }),
+    'media.toggleShuffle': () =>
+      change((t) => {
+        if (t.shuffle !== undefined) t.shuffle = !t.shuffle;
+      }),
+    'media.cycleRepeat': () =>
+      change((t) => {
+        if (t.repeat !== undefined) t.repeat = t.repeat === 'none' ? 'list' : t.repeat === 'list' ? 'track' : 'none';
+      }),
+    'media.selectSession': (payload) => {
+      const id = (payload as { sessionId?: string | null } | undefined)?.sessionId;
+      selected = id && tracks[id] ? id : 'spotify';
+      emit('media.changed', state());
+      return null;
+    },
     'settings.update': (payload) => payload,
     'island.setSize': () => null,
     'island.setInteractive': () => null,

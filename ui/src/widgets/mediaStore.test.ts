@@ -21,7 +21,7 @@ const playing: MediaState = {
   canGoPrevious: true,
 };
 const paused: MediaState = { ...playing, isPlaying: false };
-const empty: MediaSnapshot = { state: null, receivedAt: 0, pausedSince: null };
+const empty: MediaSnapshot = { state: null, receivedAt: 0, pausedSince: null, accent: null };
 
 describe('nextSnapshot', () => {
   it('has no pause time while playing or empty', () => {
@@ -149,6 +149,71 @@ describe('MediaStore', () => {
 
     expect(active.at(-1)).toBe(false);
     expect(active).toContain(true);
+  });
+
+  describe('accent colour', () => {
+    const withArt = (title: string, art: string): MediaState => ({ ...playing, title, artworkDataUrl: art });
+
+    it('arrives once the cover has been read, and is cached for the same cover', async () => {
+      const { bridge, emit } = fakeBridge(null);
+      const extract = vi.fn(async (art: string) => (art === 'art-a' ? 'hsl(10 80% 60%)' : null));
+      const store = new MediaStore(bridge, now, extract);
+      store.subscribe(() => {});
+
+      emit(withArt('One', 'art-a'));
+      expect(store.snapshot.accent).toBeNull();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(store.snapshot.accent).toBe('hsl(10 80% 60%)');
+
+      emit({ ...withArt('One', 'art-a'), positionSeconds: 50 }); // same cover: no second read, no flicker
+      expect(store.snapshot.accent).toBe('hsl(10 80% 60%)');
+      expect(extract).toHaveBeenCalledTimes(1);
+    });
+
+    it('is dropped as soon as the cover changes, and for a cover without colour', async () => {
+      const { bridge, emit } = fakeBridge(null);
+      const store = new MediaStore(bridge, now, async (art) => (art === 'art-a' ? 'hsl(10 80% 60%)' : null));
+      store.subscribe(() => {});
+
+      emit(withArt('One', 'art-a'));
+      await vi.advanceTimersByTimeAsync(0);
+      emit(withArt('Two', 'art-b'));
+
+      expect(store.snapshot.accent).toBeNull();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(store.snapshot.accent).toBeNull();
+    });
+
+    it('ignores a slow read for a cover that is no longer showing', async () => {
+      const { bridge, emit } = fakeBridge(null);
+      const resolvers: Record<string, (value: string | null) => void> = {};
+      const store = new MediaStore(
+        bridge,
+        now,
+        (art) => new Promise((resolve) => void (resolvers[art] = resolve)),
+      );
+      store.subscribe(() => {});
+
+      emit(withArt('One', 'art-a'));
+      emit(withArt('Two', 'art-b'));
+      resolvers['art-b']!('hsl(200 70% 60%)');
+      resolvers['art-a']!('hsl(10 80% 60%)'); // arrives late
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(store.snapshot.accent).toBe('hsl(200 70% 60%)');
+    });
+
+    it('is cleared when nothing is playing', async () => {
+      const { bridge, emit } = fakeBridge(null);
+      const store = new MediaStore(bridge, now, async () => 'hsl(10 80% 60%)');
+      store.subscribe(() => {});
+
+      emit(withArt('One', 'art-a'));
+      await vi.advanceTimersByTimeAsync(0);
+      emit(undefined);
+
+      expect(store.snapshot.accent).toBeNull();
+    });
   });
 
   it('applies local changes', () => {

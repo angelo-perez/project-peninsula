@@ -1,4 +1,12 @@
-import { getMediaStore, isCompactActive, trackKey, type MediaSnapshot, type MediaState } from './mediaStore';
+import {
+  getMediaStore,
+  isCompactActive,
+  trackKey,
+  type MediaSession,
+  type MediaSnapshot,
+  type MediaState,
+  type RepeatMode,
+} from './mediaStore';
 import type { Widget } from './types';
 
 export type { MediaState } from './mediaStore';
@@ -34,6 +42,55 @@ export function subtitle(state: MediaState): string {
   return [state.artist, state.sourceApp].filter((part): part is string => Boolean(part)).join(' · ');
 }
 
+/** 0 to 1 along a bar for a pointer at `clientX`; 0 for a bar with no width. */
+export function fractionFromPointer(clientX: number, left: number, width: number): number {
+  if (!(width > 0)) return 0;
+  return Math.min(1, Math.max(0, (clientX - left) / width));
+}
+
+/** The position, in seconds, that a bar fraction stands for. */
+export function seekSeconds(fraction: number, durationSeconds: number): number {
+  if (!(durationSeconds > 0)) return 0;
+  return Math.min(1, Math.max(0, fraction)) * durationSeconds;
+}
+
+/** Where a seek key press lands (5 s steps, Home, End), or null for any other key. Stays inside the track. */
+export function keyboardSeek(key: string, positionSeconds: number, durationSeconds: number): number | null {
+  const step = 5;
+  let target: number;
+  switch (key) {
+    case 'ArrowLeft':
+    case 'ArrowDown':
+      target = positionSeconds - step;
+      break;
+    case 'ArrowRight':
+    case 'ArrowUp':
+      target = positionSeconds + step;
+      break;
+    case 'Home':
+      target = 0;
+      break;
+    case 'End':
+      target = durationSeconds;
+      break;
+    default:
+      return null;
+  }
+  return Math.min(Math.max(0, durationSeconds), Math.max(0, target));
+}
+
+/** The next player after `currentId`, wrapping round; undefined when there is nothing to switch to. */
+export function nextSessionId(sessions: readonly MediaSession[] | undefined, currentId: string | undefined): string | undefined {
+  if (!sessions || sessions.length < 2) return undefined;
+  const index = sessions.findIndex((session) => session.id === currentId);
+  return sessions[(index + 1) % sessions.length]?.id;
+}
+
+/** Mirrors the host's cycle (none, all, one) so the button can answer before the host does. */
+export function nextRepeat(mode: RepeatMode): RepeatMode {
+  return mode === 'none' ? 'list' : mode === 'list' ? 'track' : 'none';
+}
+
 /** Radius of the progress ring around the compact disc (CSS pixels, in a 40x40 viewBox). */
 export const RING_RADIUS = 19;
 export const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
@@ -63,6 +120,10 @@ const ICONS = {
   play: 'M8 5v14l11-7z',
   pause: 'M6 5h4v14H6zM14 5h4v14h-4z',
   note: 'M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z',
+  shuffle: 'M10.59 9.17 5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z',
+  repeat: 'M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z',
+  repeatOne: 'M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4zm-4-2V9h-1l-2 1v1h1.5v4H13z',
+  swap: 'M6.99 11 3 15l3.99 4v-3H14v-2H6.99v-3zM21 9l-3.99-4v3H10v2h7.01v3L21 9z',
 } as const;
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -194,6 +255,7 @@ export const nowPlayingWidget: Widget = {
       const state = snapshot.state;
 
       view.classList.toggle('npc-idle', state === null);
+      view.style.setProperty('--accent', snapshot.accent ?? '#fff');
       view.classList.toggle('npc-paused', state !== null && !state.isPlaying);
       titleText.textContent = state?.title ?? 'Nothing playing';
       sub.textContent = state ? subtitle(state) : '';
@@ -248,6 +310,13 @@ export const nowPlayingWidget: Widget = {
     const text = div('np-text', view);
     const title = div('np-title', text);
     const sub = div('np-sub', text);
+    const artistEl = document.createElement('span');
+    artistEl.className = 'np-artist';
+    // The app name doubles as the player switcher when more than one player is open.
+    const playerEl = document.createElement('button');
+    playerEl.type = 'button';
+    playerEl.className = 'np-player';
+    sub.append(artistEl, playerEl);
 
     const controls = div('np-controls', view);
     const previous = button('Previous', controls);
@@ -257,17 +326,29 @@ export const nowPlayingWidget: Widget = {
     const next = button('Next', controls);
     next.append(icon(ICONS.next));
 
+    // [shuffle] 0:05 ───●─── 11:31 [repeat]; the two buttons only exist for players that support them.
     const progress = div('np-progress', view);
+    const shuffleBtn = button('Shuffle', progress);
+    shuffleBtn.classList.add('np-mode');
+    shuffleBtn.append(icon(ICONS.shuffle));
     const elapsedLabel = div('np-time', progress);
-    const bar = div('np-bar', progress);
+    const seek = div('np-seek', progress);
+    seek.setAttribute('role', 'slider');
+    seek.setAttribute('aria-label', 'Seek');
+    seek.tabIndex = 0;
+    const bar = div('np-bar', seek);
     const fill = div('np-fill', bar);
-    const durationLabel = div('np-time', progress);
+    const thumb = div('np-thumb', seek);
+    const durationLabel = div('np-time np-duration', progress);
+    const repeatBtn = button('Repeat', progress);
+    repeatBtn.classList.add('np-mode');
 
     root.replaceChildren(view);
 
     const store = getMediaStore(bridge);
     let latest: MediaSnapshot = store.snapshot;
     let ticker: ReturnType<typeof setInterval> | undefined;
+    let dragFraction: number | null = null;
     let disposed = false;
 
     const paintProgress = (): void => {
@@ -276,22 +357,37 @@ export const nowPlayingWidget: Widget = {
         elapsedLabel.textContent = '';
         durationLabel.textContent = '';
         fill.style.transform = 'scaleX(0)';
+        thumb.style.left = '0%';
         return;
       }
-      const position = currentPosition(state, latest.receivedAt, performance.now());
-      elapsedLabel.textContent = formatTrackTime(position);
-      durationLabel.textContent = state.durationSeconds > 0 ? formatTrackTime(state.durationSeconds) : '';
-      fill.style.transform = `scaleX(${progressFraction(position, state.durationSeconds)})`;
+      const duration = state.durationSeconds;
+      const fraction = dragFraction ?? progressFraction(currentPosition(state, latest.receivedAt, performance.now()), duration);
+      elapsedLabel.textContent = formatTrackTime(fraction * duration);
+      durationLabel.textContent = duration > 0 ? formatTrackTime(duration) : '';
+      fill.style.transform = `scaleX(${fraction})`;
+      thumb.style.left = `${fraction * 100}%`;
+      seek.setAttribute('aria-valuenow', String(Math.round(fraction * duration)));
     };
 
     const paint = (snapshot: MediaSnapshot): void => {
       if (disposed) return;
       latest = snapshot;
       const state = snapshot.state;
+      const sessions = state?.sessions ?? [];
+      const canSwitch = sessions.length > 1;
+      const canSeek = state?.canSeek === true && state.durationSeconds > 0;
 
       view.classList.toggle('np-idle', state === null);
+      view.style.setProperty('--accent', snapshot.accent ?? '#fff');
       title.textContent = state?.title ?? 'Nothing playing';
-      sub.textContent = state ? subtitle(state) : '';
+      artistEl.textContent = state?.artist ?? '';
+
+      playerEl.hidden = !state?.sourceApp;
+      playerEl.replaceChildren(document.createTextNode(state?.sourceApp ?? ''));
+      if (canSwitch) playerEl.append(icon(ICONS.swap));
+      playerEl.disabled = !canSwitch;
+      playerEl.classList.toggle('np-player-multi', canSwitch);
+      playerEl.title = canSwitch ? `Switch player (${sessions.length} open)` : '';
 
       if (state?.artworkDataUrl) {
         image.src = state.artworkDataUrl;
@@ -307,15 +403,83 @@ export const nowPlayingWidget: Widget = {
       playPause.replaceChildren(icon(state?.isPlaying ? ICONS.pause : ICONS.play));
       playPause.title = state?.isPlaying ? 'Pause' : 'Play';
 
+      seek.classList.toggle('np-readonly', !canSeek);
+      seek.setAttribute('aria-disabled', String(!canSeek));
+      seek.setAttribute('aria-valuemin', '0');
+      seek.setAttribute('aria-valuemax', String(Math.round(state?.durationSeconds ?? 0)));
+
+      // The mode buttons keep their grid cells while either one exists, so the bar does not shift.
+      const hasShuffle = state?.shuffle !== undefined;
+      const hasRepeat = state?.repeat !== undefined;
+      const anyMode = hasShuffle || hasRepeat;
+      progress.classList.toggle('np-with-modes', anyMode);
+      shuffleBtn.hidden = !anyMode;
+      repeatBtn.hidden = !anyMode;
+      shuffleBtn.style.visibility = hasShuffle ? '' : 'hidden';
+      repeatBtn.style.visibility = hasRepeat ? '' : 'hidden';
+      shuffleBtn.classList.toggle('on', state?.shuffle === true);
+      shuffleBtn.setAttribute('aria-pressed', String(state?.shuffle === true));
+      shuffleBtn.title = state?.shuffle ? 'Shuffle: on' : 'Shuffle: off';
+      const repeat = state?.repeat ?? 'none';
+      repeatBtn.replaceChildren(icon(repeat === 'track' ? ICONS.repeatOne : ICONS.repeat));
+      repeatBtn.classList.toggle('on', repeat !== 'none');
+      repeatBtn.title = repeat === 'none' ? 'Repeat: off' : repeat === 'list' ? 'Repeat: all' : 'Repeat: one';
+
       // Only tick while something is actually advancing.
       clearInterval(ticker);
       ticker = state?.isPlaying ? setInterval(paintProgress, 500) : undefined;
       paintProgress();
     };
 
-    const send = (channel: string): void => {
-      bridge.request(channel).catch((error: unknown) => console.error(`${channel} failed`, error));
+    const send = (channel: string, payload?: unknown): void => {
+      bridge.request(channel, payload).catch((error: unknown) => console.error(`${channel} failed`, error));
     };
+
+    /** Jumps to a position now (so it feels instant); the host's media.changed event confirms it. */
+    const seekTo = (seconds: number): void => {
+      const state = latest.state;
+      if (!state?.canSeek) return;
+      store.setLocal({ ...state, positionSeconds: seconds });
+      send('media.seek', { positionSeconds: seconds });
+    };
+
+    const fractionAt = (event: PointerEvent): number => {
+      const rect = bar.getBoundingClientRect();
+      return fractionFromPointer(event.clientX, rect.left, rect.width);
+    };
+
+    seek.addEventListener('pointerdown', (event) => {
+      const state = latest.state;
+      if (!state?.canSeek || !(state.durationSeconds > 0)) return;
+      seek.setPointerCapture(event.pointerId);
+      dragFraction = fractionAt(event);
+      paintProgress();
+    });
+    seek.addEventListener('pointermove', (event) => {
+      if (dragFraction === null) return;
+      dragFraction = fractionAt(event);
+      paintProgress();
+    });
+    seek.addEventListener('pointerup', (event) => {
+      if (dragFraction === null) return;
+      const state = latest.state;
+      const fraction = fractionAt(event);
+      dragFraction = null;
+      if (state) seekTo(seekSeconds(fraction, state.durationSeconds));
+    });
+    seek.addEventListener('pointercancel', () => {
+      dragFraction = null;
+      paintProgress();
+    });
+    seek.addEventListener('keydown', (event) => {
+      const state = latest.state;
+      if (!state?.canSeek || !(state.durationSeconds > 0)) return;
+      const position = currentPosition(state, latest.receivedAt, performance.now());
+      const target = keyboardSeek(event.key, position, state.durationSeconds);
+      if (target === null) return;
+      event.preventDefault();
+      seekTo(target);
+    });
 
     playPause.addEventListener('click', () => {
       // Flip immediately so the button feels instant; the host's media.changed event is the truth.
@@ -328,6 +492,24 @@ export const nowPlayingWidget: Widget = {
     });
     previous.addEventListener('click', () => send('media.previous'));
     next.addEventListener('click', () => send('media.next'));
+
+    shuffleBtn.addEventListener('click', () => {
+      const state = latest.state;
+      if (state?.shuffle === undefined) return;
+      store.setLocal({ ...state, shuffle: !state.shuffle });
+      send('media.toggleShuffle');
+    });
+    repeatBtn.addEventListener('click', () => {
+      const state = latest.state;
+      if (state?.repeat === undefined) return;
+      store.setLocal({ ...state, repeat: nextRepeat(state.repeat) });
+      send('media.cycleRepeat');
+    });
+    playerEl.addEventListener('click', () => {
+      const state = latest.state;
+      const target = nextSessionId(state?.sessions, state?.sessionId);
+      if (target) send('media.selectSession', { sessionId: target });
+    });
 
     const unsubscribe = store.subscribe(paint);
     return () => {

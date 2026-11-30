@@ -18,7 +18,7 @@ Legend: ✅ done, 🔨 scaffolded, ⬜ not started, 💡 idea to decide on
 | Widget / feature | Needs | Status |
 | --- | --- | --- |
 | Clock + world clocks | none | 🔨 clock done, world clocks ⬜ |
-| Now Playing | `IMediaSessionService` via `GlobalSystemMediaTransportControlsSessionManager` | 🔨 built, awaiting hands-on check; no seeking yet |
+| Now Playing | `IMediaSessionService` via `GlobalSystemMediaTransportControlsSessionManager` | 🔨 built (seek, shuffle/repeat, player switcher, cover accent), awaiting hands-on check |
 | Focus timer | none (Core timer + UI) | ⬜ |
 | Notes scratchpad (autosave) | local file store | ⬜ |
 | Inbox (Windows notifications) | `INotificationFeed` via `UserNotificationListener` | ⬜ |

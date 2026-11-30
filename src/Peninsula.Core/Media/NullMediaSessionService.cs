@@ -20,6 +20,14 @@ public sealed class NullMediaSessionService : IMediaSessionService
 
     public Task PreviousAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
+    public Task SeekAsync(TimeSpan position, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+    public Task ToggleShuffleAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+    public Task CycleRepeatAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+    public Task SelectSessionAsync(string? sessionId, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
     public void Dispose()
     {
     }

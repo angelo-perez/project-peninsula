@@ -19,7 +19,9 @@ way: clicks pass straight through it to the apps underneath, and everything stay
   the primary screen. While something is playing it turns into a **player pill**: a spinning album disc
   with a progress ring, the title (long titles scroll), the artist and app, and equalizer bars. After
   about two minutes paused it goes back to the clock.
-- **Expanded panel.** Cover art, title, artist, previous / play-pause / next, and a progress bar, with
+- **Expanded panel.** Cover art, title, artist, previous / play-pause / next, a progress bar you can click or
+  drag to seek, shuffle and repeat buttons (for players that support them), a switcher when several players
+  are open, and an accent colour taken from the cover, with
   the clock below. It works with anything that reports to Windows media controls: Spotify, browsers,
   media players.
 - **Never in the way.** The island is click-through. Left and right clicks always reach the app behind
