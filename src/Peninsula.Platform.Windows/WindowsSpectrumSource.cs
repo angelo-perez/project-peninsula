@@ -39,6 +39,7 @@ public sealed class WindowsSpectrumSource : ISpectrumSource, IMMNotificationClie
     private Timer? _timer;
     private SpectrumAnalyzer? _analyzer;
     private BandSmoother? _smoother;
+    private BandAutoGain? _gain;
     private int _channels = 1;
     private bool _isFloat = true;
     private int _writeIndex;
@@ -89,6 +90,7 @@ public sealed class WindowsSpectrumSource : ISpectrumSource, IMMNotificationClie
             DisposeTimer();
             CloseCapture();
             _smoother?.Reset();
+            _gain?.Reset();
         }
     }
 
@@ -136,6 +138,7 @@ public sealed class WindowsSpectrumSource : ISpectrumSource, IMMNotificationClie
             _channels = Math.Max(1, format.Channels);
             _analyzer = new SpectrumAnalyzer(format.SampleRate, Bands, WindowSamples);
             _smoother = new BandSmoother(Bands);
+            _gain = new BandAutoGain(Bands);
             lock (_ringLock)
             {
                 Array.Clear(_ring);
@@ -244,7 +247,8 @@ public sealed class WindowsSpectrumSource : ISpectrumSource, IMMNotificationClie
     {
         var analyzer = _analyzer;
         var smoother = _smoother;
-        if (analyzer is null || smoother is null || !_running)
+        var gain = _gain;
+        if (analyzer is null || smoother is null || gain is null || !_running)
         {
             return;
         }
@@ -264,6 +268,8 @@ public sealed class WindowsSpectrumSource : ISpectrumSource, IMMNotificationClie
             analyzer.Analyze(_window, _target);
         }
 
+        // Scale each band against its own recent peak, then smooth: quiet and loud music both fill the bars.
+        gain.Apply(_target, elapsed);
         smoother.Update(_target, elapsed, _levels);
 
         // Once everything has settled at zero there is nothing to draw: send an occasional frame, not 30 a second.

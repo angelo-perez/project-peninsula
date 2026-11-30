@@ -148,8 +148,8 @@ The five thin bars in the player pill follow the real audio, not a timer.
 
 ```
  WASAPI loopback (default output) -> mono ring buffer -> every ~33 ms: 2048-sample Hann FFT
-   -> 5 log bands (60 Hz-14 kHz, +3 dB per band tilt) -> dB to 0..1 -> attack/release smoothing
-   -> `media.spectrum { bands }` -> bars (scaleY, 70 ms transition)
+   -> 5 log bands (60 Hz-14 kHz, +3 dB per band tilt) -> dB to 0..1 -> per-band auto gain
+   -> attack/release smoothing (25 ms up, 160 ms down) -> `media.spectrum { bands }` -> bars (scaleY, 40 ms transition)
 ```
 
 - **Split.** Core owns the maths and the rules (`SpectrumAnalyzer`, `BandSmoother`, `SpectrumController`,
@@ -160,6 +160,10 @@ The five thin bars in the player pill follow the real audio, not a timer.
   compact player pill is on screen and something is playing (compact views get a `Visibility` hook from the
   island), so expanding, tucking, hiding or pausing releases the audio device. The controller calls the source
   outside its frame lock, because stopping the source may wait for its capture thread.
+- **Auto gain.** A fixed loudness range leaves quiet tracks nearly still and pins loud, compressed ones at the
+  top, so `BandAutoGain` scales each band against its own recent peak (it rises at once, falls with a 6 s time
+  constant). A minimum reference (0.3) caps the lift at about 3.3x so silence and hiss are not blown up into
+  movement. The reference and smoothing numbers are single constants, easy to retune by ear.
 - **Silence and devices.** WASAPI sends no packets in silence, so a timer, not the packets, drives the output and
   the bars fall to zero. A change of the default output device restarts capture; repeated failures raise
   `Failed`, the controller reports `available: false`, and the UI falls back to a plain CSS animation so

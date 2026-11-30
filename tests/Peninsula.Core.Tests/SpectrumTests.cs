@@ -486,3 +486,99 @@ public class SpectrumBridgeTests
         Assert.False((new AppSettings { AudioVisualizer = false }).Normalized().AudioVisualizer);
     }
 }
+
+public class BandAutoGainTests
+{
+    private static float Apply(BandAutoGain gain, float level, double seconds)
+    {
+        Span<float> levels = [level, level];
+        gain.Apply(levels, seconds);
+        return levels[0];
+    }
+
+    [Fact]
+    public void A_steady_quiet_signal_is_lifted_to_fill_the_bar()
+    {
+        var gain = new BandAutoGain(2);
+
+        Assert.Equal(1f, Apply(gain, 0.4f, 0.03), precision: 3);
+    }
+
+    [Fact]
+    public void A_steady_loud_signal_stays_at_the_top()
+    {
+        var gain = new BandAutoGain(2);
+
+        Assert.Equal(1f, Apply(gain, 0.95f, 0.03), precision: 3);
+    }
+
+    [Fact]
+    public void Quiet_moments_after_a_loud_one_read_lower_than_the_peak()
+    {
+        var gain = new BandAutoGain(2);
+        Apply(gain, 0.9f, 0.03);
+
+        var quiet = Apply(gain, 0.45f, 0.03);
+
+        Assert.Equal(0.5f, quiet, precision: 2);
+    }
+
+    [Fact]
+    public void The_reference_adapts_downwards_when_the_music_stays_quieter()
+    {
+        var gain = new BandAutoGain(2, decaySeconds: 2);
+        Apply(gain, 0.9f, 0.03);
+
+        var afterAWhile = Apply(gain, 0.45f, 20);
+
+        Assert.True(afterAWhile > 0.9f, $"was {afterAWhile}");
+    }
+
+    [Fact]
+    public void Silence_stays_silent_and_hiss_is_not_blown_up()
+    {
+        var gain = new BandAutoGain(2);
+
+        Assert.Equal(0f, Apply(gain, 0f, 0.03));
+        Assert.Equal(0.05f / 0.3f, Apply(gain, 0.05f, 0.03), precision: 3); // lifted at most 1 / minimumReference
+    }
+
+    [Fact]
+    public void Bands_adapt_independently()
+    {
+        var gain = new BandAutoGain(2);
+        Span<float> levels = [0.9f, 0.3f];
+
+        gain.Apply(levels, 0.03);
+
+        Assert.Equal(1f, levels[0], precision: 3);
+        Assert.Equal(1f, levels[1], precision: 3); // the quiet band is judged against itself, not the loud one
+    }
+
+    [Fact]
+    public void Output_never_leaves_zero_to_one()
+    {
+        var gain = new BandAutoGain(2);
+
+        Assert.InRange(Apply(gain, 7f, 0.03), 0f, 1f);
+        Assert.InRange(Apply(gain, -3f, 0.03), 0f, 1f);
+    }
+
+    [Fact]
+    public void Reset_forgets_the_loud_passage()
+    {
+        var gain = new BandAutoGain(2);
+        Apply(gain, 0.9f, 0.03);
+
+        gain.Reset();
+
+        Assert.Equal(1f, Apply(gain, 0.4f, 0.03), precision: 3);
+    }
+
+    [Fact]
+    public void Rejects_a_minimum_reference_outside_zero_to_one()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new BandAutoGain(2, minimumReference: 0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new BandAutoGain(2, minimumReference: 1.5));
+    }
+}

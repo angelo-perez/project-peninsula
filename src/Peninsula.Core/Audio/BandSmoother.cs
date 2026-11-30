@@ -13,7 +13,7 @@ public sealed class BandSmoother
     /// <param name="bands">Number of bands.</param>
     /// <param name="attackSeconds">Time constant when a level rises (small is snappy).</param>
     /// <param name="releaseSeconds">Time constant when a level falls (larger is a softer fall).</param>
-    public BandSmoother(int bands, double attackSeconds = 0.035, double releaseSeconds = 0.16)
+    public BandSmoother(int bands, double attackSeconds = 0.025, double releaseSeconds = 0.16)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(bands, 1);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(attackSeconds);

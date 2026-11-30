@@ -597,7 +597,7 @@ body {
 }
 
 .npc-eq[data-mode='live'] i {
-  transition: transform 70ms linear;
+  transition: transform 40ms linear;
   will-change: transform;
 }
 
