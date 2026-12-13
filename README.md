@@ -105,8 +105,9 @@ only (no administrator prompt), adds a Start menu shortcut and an uninstaller in
 start Peninsula when you sign in. Your settings in `%APPDATA%\Peninsula` are never touched by installing or
 uninstalling. It needs Windows 10 (1809+) or Windows 11 on a 64-bit PC, and carries its own .NET runtime.
 
-Until a release is published on the Releases page, build the installer yourself (needs the .NET 10 SDK,
-Node.js and [Inno Setup 6](https://jrsoftware.org/isinfo.php)):
+Download the latest installer (and a portable zip) from the
+[Releases page](https://github.com/angelo-perez/project-peninsula/releases). To build it yourself instead (needs the
+.NET 10 SDK, Node.js and [Inno Setup 6](https://jrsoftware.org/isinfo.php)):
 
 ```powershell
 cd ui; npm install; npm run build; cd ..
@@ -116,6 +117,9 @@ dotnet publish src/Peninsula.App -c Release -r win-x64 --self-contained true -o 
 
 The installer is written to `publish\Peninsula-Setup-0.1.0-win-x64.exe`. (If Inno Setup is installed for all
 users, `ISCC.exe` is under `C:\Program Files (x86)\Inno Setup 6` instead.)
+
+Maintainers: pushing a tag like `v0.3.0` makes GitHub Actions (`.github/workflows/release.yml`) build both files and
+attach them to a new release.
 
 The installer is not code-signed, so Windows SmartScreen may say "unknown publisher". Choose **More info**,
 then **Run anyway**.
