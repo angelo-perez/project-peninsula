@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createBridge, createMockBridge, type WebViewHost } from './bridge';
 
 /** A fake WebView2 host that lets a test play the native side. */
@@ -85,5 +85,66 @@ describe('createMockBridge', () => {
 
   it('rejects unknown channels', async () => {
     await expect(createMockBridge().request('nope')).rejects.toThrow('nope');
+  });
+});
+
+describe('createMockBridge media', () => {
+  it('lets a test play the host and tells subscribers', async () => {
+    const mock = createMockBridge();
+    const seen: unknown[] = [];
+    mock.on('media.changed', (p) => seen.push(p));
+
+    await mock.request('media.playPause');
+
+    expect(seen).toHaveLength(1);
+    expect((seen[0] as { isPlaying: boolean }).isPlaying).toBe(false);
+  });
+
+  it('seeks only players that allow it', async () => {
+    const mock = createMockBridge();
+    await mock.request('media.seek', { positionSeconds: 100 });
+    expect((await mock.request<{ positionSeconds: number }>('media.getState')).positionSeconds).toBe(100);
+
+    await mock.request('media.selectSession', { sessionId: 'brave' });
+    await mock.request('media.seek', { positionSeconds: 300 });
+    const state = await mock.request<{ positionSeconds: number; canSeek: boolean }>('media.getState');
+    expect(state.canSeek).toBe(false);
+    expect(state.positionSeconds).toBe(5);
+  });
+
+  it('offers two players and switches between them', async () => {
+    const mock = createMockBridge();
+    const first = await mock.request<{ sessions: unknown[]; sourceApp: string }>('media.getState');
+    expect(first.sessions).toHaveLength(2);
+
+    await mock.request('media.selectSession', { sessionId: 'brave' });
+    expect((await mock.request<{ sourceApp: string }>('media.getState')).sourceApp).toBe('Brave');
+
+    await mock.request('media.selectSession', { sessionId: null });
+    expect((await mock.request<{ sourceApp: string }>('media.getState')).sourceApp).toBe('Spotify');
+  });
+});
+
+describe('createMockBridge spectrum', () => {
+  it('streams bands only while asked, and says real bars are available', async () => {
+    vi.useFakeTimers();
+    try {
+      const mock = createMockBridge();
+      const frames: unknown[] = [];
+      mock.on('media.spectrum', (p) => frames.push(p));
+
+      const reply = await mock.request<{ available: boolean }>('media.setSpectrum', { active: true });
+      vi.advanceTimersByTime(100);
+      const whileOn = frames.length;
+      await mock.request('media.setSpectrum', { active: false });
+      vi.advanceTimersByTime(100);
+
+      expect(reply.available).toBe(true);
+      expect(whileOn).toBeGreaterThan(0);
+      expect(frames).toHaveLength(whileOn);
+      expect((frames[0] as { bands: number[] }).bands).toHaveLength(5);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

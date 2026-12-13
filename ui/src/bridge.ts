@@ -82,19 +82,39 @@ export interface MockBridge extends Bridge {
   emit(channel: string, payload?: unknown): void;
 }
 
-/** A tiny generated cover so the disc and ring can be designed without real artwork. */
-const MOCK_ARTWORK =
-  'data:image/svg+xml;utf8,' +
-  encodeURIComponent(
-    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><defs>" +
-      "<linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#ff5f6d'/>" +
-      "<stop offset='1' stop-color='#3a47d5'/></linearGradient></defs>" +
-      "<rect width='64' height='64' fill='url(#g)'/><circle cx='22' cy='40' r='14' fill='#ffffff55'/></svg>",
+/** A tiny generated cover so the disc, ring and accent colour can be designed without real artwork. */
+function mockArtwork(from: string, to: string): string {
+  return (
+    'data:image/svg+xml;utf8,' +
+    encodeURIComponent(
+      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><defs>" +
+        `<linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='${from}'/>` +
+        `<stop offset='1' stop-color='${to}'/></linearGradient></defs>` +
+        "<rect width='64' height='64' fill='url(#g)'/><circle cx='22' cy='40' r='14' fill='#ffffff55'/></svg>",
+    )
   );
+}
+
+interface MockTrack {
+  title: string;
+  artist: string;
+  sourceApp: string;
+  sessionId: string;
+  isPlaying: boolean;
+  positionSeconds: number;
+  durationSeconds: number;
+  artworkDataUrl: string;
+  canGoNext: boolean;
+  canGoPrevious: boolean;
+  canSeek: boolean;
+  shuffle?: boolean;
+  repeat?: 'none' | 'track' | 'list';
+}
 
 /**
  * Stand-in used when the UI runs in a normal browser (`npm run dev`), so the island can be
- * built and styled without the native host. Mirrors the host's channels with canned data.
+ * built and styled without the native host. Mirrors the host's channels with canned data: two
+ * players (one with shuffle, repeat and seeking, one without) to design the switcher against.
  * In the browser console, `__peninsulaMock.emit('media.changed', {...})` simulates playback changes.
  */
 export function createMockBridge(): MockBridge {
@@ -103,38 +123,208 @@ export function createMockBridge(): MockBridge {
     listeners.get(channel)?.forEach((handler) => handler(payload));
   };
 
-  // A fake track so the Now Playing widget can be styled in a browser; play/pause flips it.
-  const track = {
-    title: 'Midnight City',
-    artist: 'M83',
-    sourceApp: 'Spotify',
-    isPlaying: true,
-    positionSeconds: 62,
-    durationSeconds: 244,
-    artworkDataUrl: MOCK_ARTWORK,
-    canGoNext: true,
-    canGoPrevious: true,
+  const tracks: Record<string, MockTrack> = {
+    spotify: {
+      title: 'Midnight City',
+      artist: 'M83',
+      sourceApp: 'Spotify',
+      sessionId: 'spotify',
+      isPlaying: true,
+      positionSeconds: 62,
+      durationSeconds: 244,
+      artworkDataUrl: mockArtwork('#ff5f6d', '#3a47d5'),
+      canGoNext: true,
+      canGoPrevious: true,
+      canSeek: true,
+      shuffle: false,
+      repeat: 'none',
+    },
+    brave: {
+      title: "Don't Waste Your Money: The Best Budget Controllers of 2026",
+      artist: 'Deegital Tech',
+      sourceApp: 'Brave',
+      sessionId: 'brave',
+      isPlaying: true,
+      positionSeconds: 5,
+      durationSeconds: 691,
+      artworkDataUrl: mockArtwork('#11998e', '#38ef7d'),
+      canGoNext: true,
+      canGoPrevious: false,
+      canSeek: false,
+    },
   };
+  let selected = 'spotify';
+
+  // A made-up spectrum while the UI is listening, so the equalizer can be designed without Windows.
+  let spectrumTimer: ReturnType<typeof setInterval> | undefined;
+  const setSpectrum = (active: boolean): void => {
+    clearInterval(spectrumTimer);
+    spectrumTimer = undefined;
+    if (!active) return;
+    let t = 0;
+    spectrumTimer = setInterval(() => {
+      t += 0.033;
+      const playing = tracks[selected]?.isPlaying === true;
+      const bands = Array.from({ length: 5 }, (_, i) =>
+        playing
+          ? Math.min(1, Math.max(0, 0.45 + 0.4 * Math.sin(t * (2 + i * 0.9) + i) * (1 - i * 0.06) + (Math.random() - 0.5) * 0.15))
+          : 0,
+      );
+      emit('media.spectrum', { bands });
+    }, 33);
+  };
+
+  const current = (): MockTrack => tracks[selected] as MockTrack;
+  const state = () => ({
+    ...current(),
+    sessions: Object.values(tracks).map((t) => ({
+      id: t.sessionId,
+      appName: t.sourceApp,
+      isPlaying: t.isPlaying,
+      title: t.title,
+    })),
+  });
+  /** Changes the current track like the host would, then tells the UI. */
+  const change = (mutate: (track: MockTrack) => void): null => {
+    mutate(current());
+    emit('media.changed', state());
+    return null;
+  };
+
+  // A made-up Pomodoro timer that follows the host's rules (see PomodoroTimer.cs). Lengths are minutes and may be
+  // fractions, so a cycle can be tried in seconds: __peninsulaMock.request('pomodoro.configure', { workMinutes: 0.1 }).
+  type MockPhase = 'focus' | 'break';
+  const pomoSettings = { workMinutes: 25, breakMinutes: 5, autoStartNext: false, sound: true };
+  const pomo = { phase: 'focus' as MockPhase, status: 'idle' as 'idle' | 'running' | 'paused', duration: 1500, remaining: 1500, endsAt: 0, completed: 0 };
+  let pomoTimer: ReturnType<typeof setTimeout> | undefined;
+  const pomoLength = (phase: MockPhase): number => (phase === 'focus' ? pomoSettings.workMinutes : pomoSettings.breakMinutes) * 60;
+  const pomoLeft = (): number => (pomo.status === 'running' ? Math.max(0, (pomo.endsAt - Date.now()) / 1000) : pomo.remaining);
+  const pomoState = () => ({
+    phase: pomo.phase,
+    status: pomo.status,
+    durationSeconds: pomo.duration,
+    remainingSeconds: Math.round(pomoLeft() * 10) / 10,
+    completedFocusSessions: pomo.completed,
+    settings: { ...pomoSettings },
+  });
+  const pomoPrepare = (phase: MockPhase): void => {
+    clearTimeout(pomoTimer);
+    pomo.phase = phase;
+    pomo.status = 'idle';
+    pomo.duration = pomo.remaining = pomoLength(phase);
+  };
+  const pomoRun = (): void => {
+    pomo.status = 'running';
+    pomo.endsAt = Date.now() + pomo.remaining * 1000;
+    clearTimeout(pomoTimer);
+    pomoTimer = setTimeout(pomoFinish, pomo.remaining * 1000);
+  };
+  function pomoFinish(): void {
+    const finished = pomo.phase;
+    const next: MockPhase = finished === 'focus' ? 'break' : 'focus';
+    if (finished === 'focus') pomo.completed++;
+    pomoPrepare(next);
+    if (pomoSettings.autoStartNext) pomoRun();
+    emit('pomodoro.completed', { finished, next, autoStarted: pomoSettings.autoStartNext });
+    emit('pomodoro.changed', pomoState());
+  }
+  /** Runs a command like the host does, then announces and returns the new state. */
+  const pomoCommand = (apply: () => void): ReturnType<typeof pomoState> => {
+    apply();
+    emit('pomodoro.changed', pomoState());
+    return pomoState();
+  };
+
+  // Settings as the host would keep them. The UI replaces the whole record on `settings.update`. In a browser they
+  // are kept in localStorage, so a reload keeps the widgets you switched on or off.
+  const SETTINGS_KEY = 'peninsula.mockSettings';
+  const storage = typeof window === 'undefined' ? undefined : window.localStorage;
+  const defaultSettings: Record<string, unknown> = {
+    settingsVersion: 3,
+    enabledWidgets: ['nowplaying', 'pomodoro', 'clock'],
+    startWithWindows: false,
+    hideOnFullscreen: true,
+    compactWidgets: ['nowplaying', 'pomodoro'],
+    visualizerStyle: 'framed',
+    visualizerSensitivity: 1,
+  };
+  const loadSettings = (): Record<string, unknown> => {
+    try {
+      const saved = storage?.getItem(SETTINGS_KEY);
+      return saved ? { ...defaultSettings, ...(JSON.parse(saved) as Record<string, unknown>) } : { ...defaultSettings };
+    } catch {
+      return { ...defaultSettings };
+    }
+  };
+  let mockSettings = loadSettings();
+
   const handlers: Record<string, (payload: unknown) => unknown> = {
     'app.getInfo': () => ({ name: 'Peninsula (browser mock)', version: '0.0.0-dev' }),
     'widgets.list': () => [
-      { id: 'clock', displayName: 'Clock', defaultEnabled: true },
-      { id: 'nowplaying', displayName: 'Now Playing', defaultEnabled: true },
+      { id: 'nowplaying', displayName: 'Now Playing', defaultEnabled: true, locked: false },
+      { id: 'pomodoro', displayName: 'Pomodoro', defaultEnabled: true, locked: false },
+      { id: 'clock', displayName: 'Clock', defaultEnabled: true, locked: true },
     ],
-    'settings.get': () => ({
-      enabledWidgets: ['clock', 'nowplaying'],
-      startWithWindows: false,
-      hideOnFullscreen: true,
-    }),
-    'media.getState': () => track,
-    'media.playPause': () => {
-      track.isPlaying = !track.isPlaying;
-      emit('media.changed', { ...track });
-      return null;
-    },
+    'settings.get': () => ({ ...mockSettings }),
+    'pomodoro.getState': () => pomoState(),
+    'pomodoro.start': () =>
+      pomoCommand(() => {
+        if (pomo.status !== 'running') pomoRun();
+      }),
+    'pomodoro.pause': () =>
+      pomoCommand(() => {
+        if (pomo.status !== 'running') return;
+        pomo.remaining = pomoLeft();
+        pomo.status = 'paused';
+        clearTimeout(pomoTimer);
+      }),
+    'pomodoro.reset': () =>
+      pomoCommand(() => {
+        pomo.completed = 0;
+        pomoPrepare('focus');
+      }),
+    'pomodoro.skip': () => pomoCommand(() => pomoPrepare(pomo.phase === 'focus' ? 'break' : 'focus')),
+    'pomodoro.configure': (payload) =>
+      pomoCommand(() => {
+        Object.assign(pomoSettings, payload as Partial<typeof pomoSettings>);
+        if (pomo.status === 'idle') pomoPrepare(pomo.phase);
+      }),
+    'media.getState': () => state(),
+    'media.playPause': () => change((t) => void (t.isPlaying = !t.isPlaying)),
     'media.next': () => null,
     'media.previous': () => null,
-    'settings.update': (payload) => payload,
+    'media.seek': (payload) =>
+      change((t) => {
+        const seconds = (payload as { positionSeconds?: number } | undefined)?.positionSeconds;
+        if (t.canSeek && typeof seconds === 'number') t.positionSeconds = seconds;
+      }),
+    'media.toggleShuffle': () =>
+      change((t) => {
+        if (t.shuffle !== undefined) t.shuffle = !t.shuffle;
+      }),
+    'media.cycleRepeat': () =>
+      change((t) => {
+        if (t.repeat !== undefined) t.repeat = t.repeat === 'none' ? 'list' : t.repeat === 'list' ? 'track' : 'none';
+      }),
+    'media.selectSession': (payload) => {
+      const id = (payload as { sessionId?: string | null } | undefined)?.sessionId;
+      selected = id && tracks[id] ? id : 'spotify';
+      emit('media.changed', state());
+      return null;
+    },
+    'media.setSpectrum': (payload) => {
+      setSpectrum((payload as { active?: boolean } | undefined)?.active === true);
+      return { available: true };
+    },
+    'settings.update': (payload) => {
+      const next = { ...(payload as Record<string, unknown>) };
+      // Like the host: the clock cannot be turned off.
+      const widgets = Array.isArray(next.enabledWidgets) ? (next.enabledWidgets as string[]) : [];
+      next.enabledWidgets = widgets.includes('clock') ? widgets : [...widgets, 'clock'];
+      mockSettings = next;
+      storage?.setItem(SETTINGS_KEY, JSON.stringify(next));
+      return next;
+    },
     'island.setSize': () => null,
     'island.setInteractive': () => null,
   };

@@ -18,8 +18,8 @@ Legend: ✅ done, 🔨 scaffolded, ⬜ not started, 💡 idea to decide on
 | Widget / feature | Needs | Status |
 | --- | --- | --- |
 | Clock + world clocks | none | 🔨 clock done, world clocks ⬜ |
-| Now Playing | `IMediaSessionService` via `GlobalSystemMediaTransportControlsSessionManager` | 🔨 built, awaiting hands-on check; no seeking yet |
-| Focus timer | none (Core timer + UI) | ⬜ |
+| Now Playing | `IMediaSessionService` via `GlobalSystemMediaTransportControlsSessionManager` | 🔨 built (seek, shuffle/repeat, player switcher, cover accent), awaiting hands-on check |
+| Focus timer (Pomodoro) | Core timer, `IAlertSound` | 🔨 built (focus/break lengths, chime and island alert, split compact island), awaiting hands-on check; long breaks, a start/stop hotkey and toast notifications ⬜ |
 | Notes scratchpad (autosave) | local file store | ⬜ |
 | Inbox (Windows notifications) | `INotificationFeed` via `UserNotificationListener` | ⬜ |
 | Clipboard history | `IClipboardHistoryService` via clipboard format listener | ⬜ |
@@ -27,7 +27,7 @@ Legend: ✅ done, 🔨 scaffolded, ⬜ not started, 💡 idea to decide on
 | Hide over fullscreen, peek for important items | `IFullscreenMonitor` | 🔨 |
 | Start with Windows | `IAutostartService` | 🔨 |
 | Developer/AI-assistant widget | to design | ⬜ |
-| Settings screen (enable, disable, reorder widgets) | UI | ⬜ |
+| Settings screen (enable, disable, reorder widgets) | UI | 🔨 built as the last page of the island (tray "Settings..." or the gear dot): widgets on/off and order, applied live; awaiting hands-on check. Hotkey recorder (needs keyboard focus in the island), startup/fullscreen/visualizer toggles and timer options ⬜ |
 | Installer and updates (MSIX or similar) | packaging | ⬜ |
 | Performance budget: under 0.1% CPU idle, under 70 MB memory | measurement script in CI or a doc | ⬜ |
 

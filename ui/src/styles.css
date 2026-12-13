@@ -1,3 +1,15 @@
+/* The colour of what is playing, taken from the cover. Registered so it fades between tracks. */
+@property --accent {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #fff;
+}
+
+/* Class selectors below set display; this keeps the hidden attribute meaning hidden. */
+[hidden] {
+  display: none !important;
+}
+
 /* Registered so the tint can animate when the island opens (a plain custom property cannot). */
 @property --glass-tint {
   syntax: '<color>';
@@ -33,10 +45,46 @@ body {
   cursor: default;
 }
 
+/* The island and a possible satellite pill beside it, centred together. The pill hangs from the top. */
+.stage {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+}
+
+/* A second, smaller glass pill beside the main one (for example the timer next to the player). The page sets its
+   width and height; it folds to nothing while there is no satellite. Keep the gap in sync with SATELLITE_GAP in layout.ts. */
+.satellite {
+  position: relative;
+  box-sizing: border-box;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 8px;
+  overflow: hidden;
+  background: var(--glass-sheen), var(--glass-tint);
+  border: 1px solid var(--glass-edge);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+  border-radius: 24px;
+  font-variant-numeric: tabular-nums;
+  transition:
+    width 240ms var(--ease),
+    margin-left 240ms var(--ease),
+    opacity 160ms ease-out;
+}
+
+.satellite[data-shown='false'] {
+  width: 0 !important;
+  margin-left: 0;
+  border-width: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
 .island {
   position: relative;
   box-sizing: border-box;
-  margin: 0 auto;
   overflow: hidden;
   background: var(--glass-sheen), var(--glass-tint);
   border: 1px solid var(--glass-edge);
@@ -126,8 +174,8 @@ body {
 
 .expanded {
   box-sizing: border-box;
-  width: 400px;
-  padding: 14px 22px;
+  width: 430px; /* keep in sync with SIZES.expanded in layout.ts */
+  height: 150px;
   opacity: 0;
   pointer-events: none;
 }
@@ -144,37 +192,284 @@ body {
   transition-delay: 90ms;
 }
 
-/* Clock footer: one centred line. */
-.clock-line {
-  display: flex;
-  align-items: baseline;
-  justify-content: center;
-  gap: 8px;
-  line-height: 20px;
+/* Clock page: the time large, the date under it. */
+.clock-page {
+  display: grid;
+  justify-items: center;
+  row-gap: 2px;
   white-space: nowrap;
 }
 
 .clock-time {
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 44px;
+  font-weight: 300;
+  line-height: 1.1;
+  letter-spacing: -0.5px;
   font-variant-numeric: tabular-nums;
 }
 
-.clock-separator,
 .clock-date {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--island-muted);
 }
 
-/* Widgets stack inside the expanded island, separated by a hairline. */
-.widget + .widget {
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid rgb(255 255 255 / 0.12);
+/* The expanded island is a pager: one page per widget (then Settings), scrolled a page at a time with snap points. */
+.pager {
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-snap-type: y mandatory;
+  scrollbar-width: none;
+}
+
+.pager::-webkit-scrollbar {
+  display: none;
+}
+
+.page {
+  box-sizing: border-box;
+  display: grid;
+  align-content: center;
+  height: 150px; /* PAGE_HEIGHT in layout.ts */
+  padding: 0 52px 0 22px; /* room on the right for the pin column and the dots */
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+
+.widget {
+  position: relative;
+}
+
+/* The page dots, down the right edge; the last one is a gear (Settings). */
+.dots {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  transform: translateY(-50%);
+}
+
+.dot {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #fff;
+  cursor: pointer;
+}
+
+.dot::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.3;
+  transition:
+    opacity 140ms ease-out,
+    transform 140ms ease-out;
+}
+
+.dot:hover::before {
+  opacity: 0.7;
+}
+
+.dot.on::before {
+  opacity: 1;
+  transform: scale(1.4);
+}
+
+.dot.gear::before {
+  display: none;
+}
+
+.dot.gear svg {
+  width: 12px;
+  height: 12px;
+  fill: currentColor;
+  opacity: 0.35;
+  transition: opacity 140ms ease-out;
+}
+
+.dot.gear:hover svg {
+  opacity: 0.75;
+}
+
+.dot.gear.on svg {
+  opacity: 1;
+}
+
+.dot:focus-visible {
+  outline: 2px solid rgb(255 255 255 / 0.7);
+  outline-offset: 1px;
+  border-radius: 50%;
+}
+
+/* Settings page: which widgets are on and in what order. */
+.set {
+  display: grid;
+  row-gap: 10px;
+}
+
+.set-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.set-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.set-hint {
+  font-size: 11px;
+  color: var(--island-muted);
+}
+
+.set-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 16px;
+}
+
+.set-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+}
+
+.set-row.off .set-name {
+  color: var(--island-muted);
+}
+
+.set-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.set-switch {
+  position: relative;
+  flex: none;
+  width: 30px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: rgb(255 255 255 / 0.22);
+  cursor: pointer;
+  transition: background-color 140ms ease-out;
+}
+
+.set-switch[aria-checked='true'] {
+  background: #34c759;
+}
+
+.set-switch:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.set-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 140ms var(--ease);
+}
+
+.set-switch[aria-checked='true'] .set-knob {
+  transform: translateX(12px);
+}
+
+.set-moves {
+  display: flex;
+  gap: 2px;
+}
+
+.set-move {
+  width: 20px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #fff;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.set-move:hover:not(:disabled) {
+  background: rgb(255 255 255 / 0.14);
+}
+
+.set-move:disabled {
+  opacity: 0.2;
+  cursor: default;
+}
+
+.set-switch:focus-visible,
+.set-move:focus-visible {
+  outline: 2px solid rgb(255 255 255 / 0.7);
+  outline-offset: 1px;
+}
+
+/* A small pin in the margin beside a widget that can take the compact pill; lit when it is allowed to. */
+.pin {
+  position: absolute;
+  top: 2px;
+  right: -18px;
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #fff;
+  opacity: 0.3;
+  cursor: pointer;
+  transition:
+    opacity 120ms ease-out,
+    background-color 120ms ease-out;
+}
+
+.pin svg {
+  width: 12px;
+  height: 12px;
+  fill: currentColor;
+  transform: rotate(35deg);
+}
+
+.pin:hover {
+  opacity: 0.8;
+  background: rgb(255 255 255 / 0.14);
+}
+
+.pin.on {
+  opacity: 1;
+  background: rgb(255 255 255 / 0.18);
 }
 
 /* Now Playing */
 .np {
+  position: relative;
   display: grid;
   grid-template-columns: 56px minmax(0, 1fr) auto;
   grid-template-areas:
@@ -183,6 +478,130 @@ body {
   column-gap: 12px;
   row-gap: 6px;
   align-items: center;
+  --accent: #fff;
+  transition: --accent 500ms ease-out;
+}
+
+/* Visualizer style: a button in the gutter under the pin, and a strip of previews over the title and controls. */
+.np-viz-button {
+  position: absolute;
+  top: 22px;
+  right: -18px;
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #fff;
+  opacity: 0.3;
+  cursor: pointer;
+  transition:
+    opacity 120ms ease-out,
+    background-color 120ms ease-out;
+}
+
+.np-viz-button svg {
+  width: 12px;
+  height: 12px;
+  fill: currentColor;
+}
+
+.np-viz-button:hover {
+  opacity: 0.8;
+  background: rgb(255 255 255 / 0.14);
+}
+
+.np-viz-button.on {
+  opacity: 1;
+  background: rgb(255 255 255 / 0.18);
+}
+
+.np-viz-panel {
+  position: absolute;
+  top: 0;
+  left: 68px; /* art (56px) + column gap (12px): covers the title and the controls */
+  right: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 12px;
+  background: #1c1c22; /* solid: the title and controls underneath must not show through */
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.1);
+}
+
+.np-viz-panel[hidden] {
+  display: none;
+}
+
+.np-viz-tiles {
+  display: flex;
+  gap: 4px;
+  height: 44px;
+}
+
+.np-viz-sens {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px;
+  font-size: 11px;
+  color: var(--island-muted);
+}
+
+.np-viz-sens label {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.np-viz-sens input[type='range'] {
+  flex: 1;
+  min-width: 0;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--accent, #fff);
+  cursor: pointer;
+}
+
+.np-viz-sens-value {
+  width: 22px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.np-viz-tile {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: rgb(255 255 255 / 0.06);
+  color: #fff;
+  cursor: pointer;
+  transition: background-color 120ms ease-out;
+}
+
+.np-viz-tile:hover {
+  background: rgb(255 255 255 / 0.14);
+}
+
+.np-viz-tile.on {
+  background: rgb(255 255 255 / 0.16);
+  box-shadow: inset 0 0 0 1.5px var(--accent, #fff);
+}
+
+.np-viz-tile:focus-visible,
+.np-viz-button:focus-visible {
+  outline: 2px solid rgb(255 255 255 / 0.7);
+  outline-offset: 1px;
 }
 
 .np-art {
@@ -192,6 +611,7 @@ body {
   border-radius: 10px;
   overflow: hidden;
   background: linear-gradient(135deg, rgb(255 255 255 / 0.18), rgb(255 255 255 / 0.06));
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 38%, transparent);
 }
 
 .np-art img {
@@ -219,9 +639,58 @@ body {
 }
 
 .np-sub {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   margin-top: 2px;
   font-size: 12px;
   color: var(--island-muted);
+}
+
+.np-artist {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The app name; with several players open it becomes a button that switches to the next one. */
+.np-player {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 45%;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 16px;
+  cursor: default;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+
+.np-artist:not(:empty) + .np-player::before {
+  content: '·';
+  margin-right: 3px;
+}
+
+.np-player svg {
+  width: 12px;
+  height: 12px;
+  fill: currentColor;
+}
+
+.np-player.np-player-multi {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  cursor: pointer;
+}
+
+.np-player.np-player-multi:hover {
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
 }
 
 .np-idle .np-title {
@@ -262,7 +731,7 @@ body {
 .np-button.np-main {
   width: 38px;
   height: 38px;
-  background: rgb(255 255 255 / 0.16);
+  background: color-mix(in srgb, var(--accent) 24%, rgb(255 255 255 / 0.1));
 }
 
 .np-button.np-main svg {
@@ -294,37 +763,107 @@ body {
   color: var(--island-muted);
 }
 
-.np-time:last-child {
+/* Players with shuffle or repeat get a button at each end. */
+.np-progress.np-with-modes {
+  grid-template-columns: 22px 38px 1fr 38px 22px;
+  column-gap: 6px;
+}
+
+.np-duration {
   text-align: right;
 }
 
+.np-button.np-mode {
+  width: 22px;
+  height: 22px;
+  opacity: 0.6;
+}
+
+.np-button.np-mode svg {
+  width: 15px;
+  height: 15px;
+}
+
+.np-button.np-mode.on {
+  color: var(--accent);
+  opacity: 1;
+}
+
+/* A taller hit area than the 4px bar, so it is easy to click and drag. */
+.np-seek {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 18px;
+  cursor: pointer;
+  outline: none;
+  touch-action: none;
+}
+
+.np-seek.np-readonly {
+  cursor: default;
+}
+
+.np-seek:focus-visible .np-bar {
+  outline: 1px solid var(--accent);
+  outline-offset: 3px;
+}
+
 .np-bar {
+  width: 100%;
   height: 4px;
   border-radius: 2px;
   background: rgb(255 255 255 / 0.2);
   overflow: hidden;
+  transition: height 120ms ease-out;
+}
+
+.np-seek:not(.np-readonly):hover .np-bar {
+  height: 6px;
 }
 
 .np-fill {
   height: 100%;
-  background: var(--island-fg);
+  background: var(--accent);
   transform-origin: left center;
   transform: scaleX(0);
 }
 
+.np-thumb {
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.5);
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+  pointer-events: none;
+}
+
+.np-seek:not(.np-readonly):hover .np-thumb,
+.np-seek:not(.np-readonly):focus-visible .np-thumb,
+.np-seek:not(.np-readonly):active .np-thumb {
+  opacity: 1;
+}
+
 /* Compact player pill: spinning disc with a progress ring, scrolling title, equalizer.
-   Width is the pill (240px, see COMPACT_PLAYER_SIZE in nowplaying.ts) minus its 1px borders. */
+   Width is the pill (208px, see COMPACT_PLAYER_SIZE in nowplaying.ts) minus its 1px borders. */
 .npc {
   position: relative;
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: 9px;
-  width: 238px;
+  gap: 8px;
+  width: 206px;
   height: 100%;
-  padding: 0 14px 0 6px;
+  padding: 0 6px; /* the same on both sides; the disc and the bars are each given a 30px wing */
   overflow: hidden;
   border-radius: inherit;
+  --accent: #fff;
+  transition: --accent 500ms ease-out;
 }
 
 .npc-disc {
@@ -348,7 +887,7 @@ body {
 }
 
 .npc-ring-bar {
-  stroke: #fff;
+  stroke: var(--accent);
   /* One tick per second: a linear 1s transition makes the ring move continuously. */
   transition: stroke-dashoffset 1s linear;
 }
@@ -394,22 +933,12 @@ body {
   fill: rgb(255 255 255 / 0.8);
 }
 
-/* The spindle hole of the record. */
-.npc-hole {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 5px;
-  height: 5px;
-  margin: -2.5px 0 0 -2.5px;
-  border-radius: 50%;
-  background: rgb(10 10 14 / 0.92);
-  box-shadow: 0 0 0 1.5px rgb(255 255 255 / 0.32);
-}
-
+/* Centred between the two wings, so a short title sits in the middle instead of leaving a hole on the right.
+   A title that is too wide overflows from its left edge and scrolls (see .npc-scroll). */
 .npc-text {
   flex: 1;
   min-width: 0;
+  text-align: center;
 }
 
 .npc-title {
@@ -445,47 +974,29 @@ body {
   color: var(--island-muted);
 }
 
-.npc-eq {
+/* The visualizer, drawn on a canvas (see visualizer.ts), on the other side of the pill from the disc. */
+.npc-viz {
+  display: block;
   flex: none;
-  display: flex;
-  align-items: flex-end;
-  gap: 2px;
-  width: 12px;
-  height: 12px;
+  /* Same footprint as the disc (26px plus its 2px margins), so the two wings mirror each other and the
+     text between them is truly centred in the pill. */
+  width: 30px;
+  height: 30px;
 }
 
-.npc-eq i {
-  flex: 1;
-  height: 100%;
-  border-radius: 1.5px;
-  background: rgb(255 255 255 / 0.85);
-  transform-origin: bottom;
-  animation: npc-eq 0.9s ease-in-out infinite;
+/* Paused: the disc stops and dims, the visualizer rests and dims, the ring stays where it is. */
+.npc-paused .npc-viz {
+  opacity: 0.6;
 }
 
-.npc-eq i:nth-child(2) {
-  animation-duration: 0.7s;
-  animation-delay: -0.3s;
-}
-
-.npc-eq i:nth-child(3) {
-  animation-duration: 1.1s;
-  animation-delay: -0.6s;
-}
-
-/* Paused: the disc stops and dims, the bars go flat, the ring stays where it is. */
 .npc-paused .npc-record {
   animation-play-state: paused;
   filter: brightness(0.7) saturate(0.75);
 }
 
-.npc-paused .npc-eq i {
-  animation: none;
-  transform: scaleY(0.2);
-}
-
 .npc-paused .npc-ring-bar {
-  stroke: rgb(255 255 255 / 0.6);
+  stroke: var(--accent);
+  opacity: 0.6;
 }
 
 .npc-idle .npc-title {
@@ -524,16 +1035,6 @@ body {
   }
 }
 
-@keyframes npc-eq {
-  0%,
-  100% {
-    transform: scaleY(0.25);
-  }
-  50% {
-    transform: scaleY(1);
-  }
-}
-
 @keyframes npc-marquee {
   0%,
   18% {
@@ -568,17 +1069,339 @@ body {
   }
 }
 
+/* ---- Pomodoro timer ---------------------------------------------------------------------------------------
+   Phase colours: focus is a warm coral, break a mint. --phase is set from script on each view. */
+
+@property --phase {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #ff6b5b;
+}
+
+.tm-ring {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.tm-ring-track {
+  stroke: rgb(255 255 255 / 0.16);
+}
+
+.tm-ring-bar {
+  stroke: var(--phase);
+  /* Updated four times a second; a short linear transition makes the ring drain smoothly. */
+  transition: stroke-dashoffset 250ms linear, stroke 400ms ease-out;
+}
+
+.tm-ringbox {
+  position: relative;
+  flex: none;
+  width: 30px;
+  height: 30px;
+}
+
+.tm-glyph {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+.tm-glyph svg {
+  width: 13px;
+  height: 13px;
+  fill: var(--phase);
+}
+
+/* Timer pill (the timer on its own): ring with the phase glyph, large time, small phase name.
+   Width is the pill (156px, see TIMER_PILL_SIZE in pomodoro.ts) minus its 1px borders. */
+.tmc {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  width: 154px;
+  height: 100%;
+  overflow: hidden;
+  border-radius: inherit;
+  transition: --phase 400ms ease-out;
+}
+
+.tmc-time {
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 17px;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+}
+
+.tmc-sub {
+  font-size: 10px;
+  line-height: 12px;
+  color: var(--island-muted);
+  white-space: nowrap;
+}
+
+/* Satellite pill (beside the player): a small ring and the time. Width is 80px (SATELLITE_SIZE) minus borders. */
+.tms {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.tms .tm-ringbox {
+  width: 22px;
+  height: 22px;
+}
+
+.tms .tm-glyph svg {
+  width: 10px;
+  height: 10px;
+}
+
+.tms-time {
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.2px;
+}
+
+/* Paused: the ring and time dim, the way the player pill dims. */
+.tm-paused .tm-ring-bar {
+  opacity: 0.5;
+}
+
+.tmc.tm-paused .tmc-time,
+.tms.tm-paused .tms-time {
+  color: var(--island-muted);
+}
+
+/* The period just ended: a coloured glow breathes inside the pill, the glyph pops, and the headline is in the
+   colour of what comes next. It lasts about six seconds (ALERT_MS in pomodoroStore.ts). */
+.tmc::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 14px 2px color-mix(in srgb, var(--phase) 75%, transparent);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.tmc.tm-alert::after {
+  animation: tm-glow 1.2s ease-in-out 5;
+}
+
+.tmc.tm-alert .tmc-time {
+  font-size: 13.5px;
+  color: var(--phase);
+}
+
+.tm-alert .tm-ringbox {
+  animation: tm-pop 700ms var(--ease) 3;
+}
+
+/* Expanded section: dial, phase and buttons on top; lengths and switches underneath. */
+.tm {
+  --accent: var(--phase);
+  display: grid;
+  row-gap: 8px;
+  transition: --phase 400ms ease-out;
+}
+
+.tm-main {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+}
+
+.tm-dial {
+  position: relative;
+  width: 48px;
+  height: 48px;
+}
+
+.tm-dial .tm-ring {
+  position: absolute;
+  inset: 0;
+}
+
+.tm-dial-time {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 11.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.tm-text {
+  min-width: 0;
+}
+
+.tm-phase {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--phase);
+}
+
+.tm-status {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--island-muted);
+}
+
+.tm-controls {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.tm-settings {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 11px;
+  color: var(--island-muted);
+}
+
+.tm-stepper {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tm-step-label {
+  margin-right: 2px;
+}
+
+.tm-step-value {
+  min-width: 20px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--island-fg);
+}
+
+.tm-step,
+.tm-toggle {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.1);
+  color: var(--island-fg);
+  cursor: pointer;
+  transition:
+    background-color 120ms ease-out,
+    opacity 120ms ease-out,
+    transform 90ms ease-out;
+}
+
+.tm-step {
+  width: 20px;
+  height: 20px;
+}
+
+.tm-toggle {
+  width: 26px;
+  height: 26px;
+  background: transparent;
+  opacity: 0.5;
+}
+
+.tm-step svg,
+.tm-toggle svg {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+
+.tm-step:hover:not(:disabled),
+.tm-toggle:hover {
+  background: rgb(255 255 255 / 0.22);
+}
+
+.tm-step:active:not(:disabled),
+.tm-toggle:active {
+  transform: scale(0.92);
+}
+
+.tm-step:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.tm-toggles {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.tm-toggle.on {
+  opacity: 1;
+  color: var(--phase);
+  background: color-mix(in srgb, var(--phase) 18%, transparent);
+}
+
+.tm-paused .tm-dial-time,
+.tm-paused .tm-phase {
+  opacity: 0.7;
+}
+
+@keyframes tm-glow {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes tm-pop {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.22);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* Nobody sees the compact views while expanded or tucked, so do not animate them. */
+.island:not([data-state='compact']) .tmc *,
+.island:not([data-state='compact']) .tmc::after,
+.island:not([data-state='compact']) ~ .satellite * {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tmc.tm-alert::after {
+    animation: none;
+    opacity: 0.8; /* no pulsing: just a steady glow while the alert lasts */
+  }
+
+  .tm-alert .tm-ringbox {
+    animation: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .npc-record,
-  .npc-eq i,
   .npc-title.npc-scroll .npc-title-text,
   .npc-flash::before,
   .npc-flash .npc-disc {
     animation: none;
-  }
-
-  .npc-eq i {
-    transform: scaleY(0.6);
   }
 
   /* Without scrolling, fall back to the ordinary ellipsis. */

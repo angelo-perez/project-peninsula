@@ -9,6 +9,7 @@ using Peninsula.Core.Bridge;
 using Peninsula.Core.Input;
 using Peninsula.Core.Media;
 using Peninsula.Core.Platform;
+using Peninsula.Core.Pomodoro;
 
 namespace Peninsula.App;
 
@@ -27,6 +28,8 @@ public partial class MainWindow : Window
     private double _pillWidth, _pillHeight;     // the island as the page draws it (DIPs)
     private double _windowWidth, _windowHeight; // the window: the largest pill seen so far, never shrinks
     private bool _clickThrough = true; // starts click-through: only the expanded island takes real clicks
+    private float[]? _latestBands;
+    private int _spectrumPosting;
 
     public MainWindow(PeninsulaApp core, IFullscreenMonitor fullscreen)
     {
@@ -42,16 +45,56 @@ public partial class MainWindow : Window
         SourceInitialized += OnSourceInitialized;
         Loaded += async (_, _) => await InitializeWebViewAsync();
         _core.Media.Changed += OnMediaChanged;
+        _core.Spectrum.Frame += OnSpectrumFrame;
+        _core.Spectrum.AvailabilityChanged += OnSpectrumAvailabilityChanged;
+        _core.Pomodoro.Changed += OnPomodoroChanged;
+        _core.Pomodoro.Completed += OnPomodoroCompleted;
         Closed += (_, _) =>
         {
             _fullscreen.FullscreenChanged -= OnFullscreenChanged;
             _core.Media.Changed -= OnMediaChanged;
+            _core.Spectrum.Frame -= OnSpectrumFrame;
+            _core.Spectrum.AvailabilityChanged -= OnSpectrumAvailabilityChanged;
+            _core.Pomodoro.Changed -= OnPomodoroChanged;
+            _core.Pomodoro.Completed -= OnPomodoroCompleted;
         };
     }
+
+    /// <summary>Raised on whichever thread changed the timer (a bridge request or the timer thread); posting needs the UI thread.</summary>
+    private void OnPomodoroChanged(object? sender, PomodoroState state) =>
+        Dispatcher.InvokeAsync(() => WebView.CoreWebView2?.PostWebMessageAsJson(PomodoroBridge.CreateChangedEvent(state)));
+
+    private void OnPomodoroCompleted(object? sender, PomodoroCompleted completed) =>
+        Dispatcher.InvokeAsync(() => WebView.CoreWebView2?.PostWebMessageAsJson(PomodoroBridge.CreateCompletedEvent(completed)));
 
     /// <summary>Raised on a thread-pool thread by the media service; the web message must go out on the UI thread.</summary>
     private void OnMediaChanged(object? sender, MediaState? state) =>
         Dispatcher.InvokeAsync(() => WebView.CoreWebView2?.PostWebMessageAsJson(MediaBridge.CreateChangedEvent(state)));
+
+    /// <summary>
+    /// About 30 frames a second from the audio thread. Only the newest frame matters, so if the UI thread has not
+    /// delivered the previous one yet this one replaces it instead of queueing behind it.
+    /// </summary>
+    private void OnSpectrumFrame(object? sender, float[] bands)
+    {
+        Volatile.Write(ref _latestBands, bands);
+        if (Interlocked.Exchange(ref _spectrumPosting, 1) == 1)
+        {
+            return;
+        }
+
+        Dispatcher.InvokeAsync(() =>
+        {
+            Volatile.Write(ref _spectrumPosting, 0);
+            if (Volatile.Read(ref _latestBands) is { } latest)
+            {
+                WebView.CoreWebView2?.PostWebMessageAsJson(SpectrumBridge.CreateFrameEvent(latest));
+            }
+        });
+    }
+
+    private void OnSpectrumAvailabilityChanged(object? sender, bool available) =>
+        Dispatcher.InvokeAsync(() => WebView.CoreWebView2?.PostWebMessageAsJson(SpectrumBridge.CreateStatusEvent(available)));
 
     private void OnSourceInitialized(object? sender, EventArgs e)
     {
@@ -118,12 +161,25 @@ public partial class MainWindow : Window
             SetClickThrough(true);
             PostEvent("host.dismissRequested");
             Hide();
+            _core.Spectrum.SetHostVisible(false); // nobody can see the bars: stop listening to the audio
         }
         else
         {
             Show();
             ApplyExtendedStyle();
+            _core.Spectrum.SetHostVisible(true);
         }
+    }
+
+    /// <summary>Shows the island if it is hidden and opens it on its Settings page (the tray's "Settings...").</summary>
+    public void ShowSettings()
+    {
+        if (!IsVisible)
+        {
+            ToggleVisibility();
+        }
+
+        PostEvent("host.openSettings");
     }
 
     private void SetClickThrough(bool clickThrough)

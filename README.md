@@ -9,17 +9,29 @@
 or the track that is playing, and expands into a richer panel when you ask it to. It stays out of your
 way: clicks pass straight through it to the apps underneath, and everything stays on your machine.
 
-> **Status: early development.** The island, its input model, a Clock and a Now Playing widget work.
-> More widgets (focus timer, notifications, clipboard history, volume mixer) are planned; see the
+> **Status: early development.** The island, its input model, a Clock, a Now Playing widget and a Pomodoro
+> timer work. More widgets (notifications, clipboard history, volume mixer) are planned; see the
 > [roadmap](docs/ROADMAP.md). Expect rough edges and breaking changes.
 
 ## What it does today
 
 - **Compact pill.** Shows the time, with the date, in a small translucent capsule at the top centre of
   the primary screen. While something is playing it turns into a **player pill**: a spinning album disc
-  with a progress ring, the title (long titles scroll), the artist and app, and equalizer bars. After
-  about two minutes paused it goes back to the clock.
-- **Expanded panel.** Cover art, title, artist, previous / play-pause / next, and a progress bar, with
+  with a progress ring, the title (long titles scroll), the artist and app, and a small circular visualizer
+  that follows the audio. After about two minutes paused it goes back to the clock.
+- **Six visualizer looks.** Framed bars (the default), sunburst, segmented ring, breathing ring, soft blob and
+  dot ring. In the expanded panel, the small waveform button at the right of the player opens a strip of
+  live previews; click one and the pill changes at once. The same strip has a **Sensitivity** slider. Both are
+  saved (`visualizerStyle`, `visualizerSensitivity`).
+- **Pomodoro timer.** Pick a focus length and a break length (25 and 5 minutes by default), start it from the
+  expanded panel, and a ring counts the time down in the compact pill. When a period ends there is a soft
+  chime and the pill glows and says "Break time" or "Back to focus"; the next period waits for you to press
+  Start unless you turn on auto-start. With music playing too, the timer sits in a small pill beside the
+  player pill, so both show without crowding. A pin beside each widget in the expanded panel chooses what
+  may take the compact pill: the music, the timer, both, or neither (then it stays the clock).
+- **Expanded panel.** Cover art, title, artist, previous / play-pause / next, a progress bar you can click or
+  drag to seek, shuffle and repeat buttons (for players that support them), a switcher when several players
+  are open, and an accent colour taken from the cover, with
   the clock below. It works with anything that reports to Windows media controls: Spotify, browsers,
   media players.
 - **Never in the way.** The island is click-through. Left and right clicks always reach the app behind
@@ -42,13 +54,26 @@ click would leak its first click to the app underneath. The reasoning is in
 
 ### Settings
 
-There is no settings screen yet. Settings live in `%APPDATA%\Peninsula\settings.json`:
+Open **Settings...** from the tray icon, or scroll the expanded island to its last page (the gear dot). For now it
+chooses which widgets the island shows and in what order (the order is the order of the pages);
+changes apply at once. The clock is always on: it is what the compact pill shows when nothing is playing. Everything
+else is still edited in `%APPDATA%\Peninsula\settings.json`, which holds all the settings:
 
 ```jsonc
 {
-  "enabledWidgets": ["clock", "nowplaying"],
+  "enabledWidgets": ["nowplaying", "pomodoro", "clock"],  // also set from Settings in the island; the order is the order of the pages
+  "compactWidgets": ["nowplaying", "pomodoro"],  // which widgets may take the compact pill (the pins in the expanded panel)
+  "pomodoro": {
+    "workMinutes": 25,          // 1 to 180
+    "breakMinutes": 5,          // 1 to 60
+    "autoStartNext": false,     // true: the next period starts by itself when one ends
+    "sound": true               // the chime when a period ends
+  },
   "startWithWindows": false,
   "hideOnFullscreen": true,
+  "audioVisualizer": true,      // the visualizer follows the audio; false uses a plain animation (see Privacy)
+  "visualizerSensitivity": 1,   // 0.5 to 2: higher reacts harder to beats, lower is calmer and fuller (also a slider in the style picker); applies the next time the pill starts listening
+  "visualizerStyle": "framed",  // framed, sunburst, segments, breathing, blob or dots (also set from the expanded panel)
   "toggleHotkey": "Win+Alt+P"   // modifiers (Win, Ctrl, Alt, Shift) + a letter, digit, F1-F24 or Space
 }
 ```
@@ -59,10 +84,45 @@ Everything is local: no account, no telemetry, no network calls. Cover art is re
 never uploaded. Anything that needs the network in the future (for example a weather widget) must be
 opt-in and documented first.
 
+**Listening to system audio.** The visualizer in the player pill follows the sound your speakers are
+playing. To do that Peninsula listens to the default output device (WASAPI "loopback", the same mechanism
+audio visualizers use; it needs no microphone permission and does not touch your microphone). It works out
+five loudness levels about 30 times a second and throws the audio away: nothing is recorded, stored or sent
+anywhere. It only runs while the player pill is on screen and something is playing, and it stops when the
+island is expanded, hidden or paused. Because it hears the whole output, the bars react to everything that is
+playing, not just the track shown. The style picker's previews use made-up levels and never listen. To turn it
+off, set `"audioVisualizer": false` (the visualizer then uses a plain animation). The code is in [`WindowsSpectrumSource.cs`](src/Peninsula.Platform.Windows/WindowsSpectrumSource.cs).
+
 To spot the middle click on a click-through window, Peninsula installs a low-level mouse hook. It only
 looks at button presses, never records or stores them, and does nothing with them except decide whether
 the click is on the island. Some security tools flag any such hook; the code is in
 [`WindowsMouseHook.cs`](src/Peninsula.Platform.Windows/WindowsMouseHook.cs) if you want to check.
+
+## Install
+
+Peninsula ships as a normal Windows installer, `Peninsula-Setup-<version>-win-x64.exe`. It installs for your user
+only (no administrator prompt), adds a Start menu shortcut and an uninstaller in Windows' Apps list, and can
+start Peninsula when you sign in. Your settings in `%APPDATA%\Peninsula` are never touched by installing or
+uninstalling. It needs Windows 10 (1809+) or Windows 11 on a 64-bit PC, and carries its own .NET runtime.
+
+Download the latest installer (and a portable zip) from the
+[Releases page](https://github.com/angelo-perez/project-peninsula/releases). To build it yourself instead (needs the
+.NET 10 SDK, Node.js and [Inno Setup 6](https://jrsoftware.org/isinfo.php)):
+
+```powershell
+cd ui; npm install; npm run build; cd ..
+dotnet publish src/Peninsula.App -c Release -r win-x64 --self-contained true -o publish/win-x64
+& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" /DAppVersion=0.1.0 installer\Peninsula.iss
+```
+
+The installer is written to `publish\Peninsula-Setup-0.1.0-win-x64.exe`. (If Inno Setup is installed for all
+users, `ISCC.exe` is under `C:\Program Files (x86)\Inno Setup 6` instead.)
+
+Maintainers: pushing a tag like `v0.3.0` makes GitHub Actions (`.github/workflows/release.yml`) build both files and
+attach them to a new release.
+
+The installer is not code-signed, so Windows SmartScreen may say "unknown publisher". Choose **More info**,
+then **Run anyway**.
 
 ## Getting started
 
@@ -112,8 +172,10 @@ cd ui; npm run typecheck; npm test
 - **`Win+Alt+P` does nothing.** Another app owns the shortcut. Peninsula shows a tray notification; change
   `toggleHotkey` or use the tray menu.
 - **`npm` fails in PowerShell with an execution-policy error.** Use `npm.cmd`, or run from `cmd`.
-- **The island is missing a widget I expect.** Settings files from older versions do not list new widgets;
-  add its id to `enabledWidgets`.
+- **The island is missing a widget I expect.** Widgets added after your settings file was written are added
+  once, automatically. If you turned one off on purpose it stays off; turn it back on in Settings.
+- **The timer's chime is silent.** It plays through the default output device. Check `pomodoro.sound` is
+  `true` and the volume of that device; the pill still glows when a period ends.
 
 ## How it is built
 
@@ -144,7 +206,7 @@ channels, window sizing, the input model, how Now Playing and the compact pill w
 
 ## Roadmap
 
-Next up: a settings screen, a focus timer, and notifications and clipboard history. The full list, with
+Next up: a settings screen, and notifications and clipboard history. The full list, with
 status, is in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Contributing

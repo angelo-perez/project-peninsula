@@ -10,6 +10,7 @@
     <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
     <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\peninsula.ico</ApplicationIcon> <!-- the exe, its shortcuts and the installer; made by tools\make-icon.ps1 -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <!-- TODO: remove once this project has had its first clean build on Windows; Core already enforces it. -->
@@ -20,6 +21,10 @@
     <!-- WPF and WinForms both define Application, MessageBox, etc. Keep the WinForms namespaces out of scope. -->
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\peninsula.ico" /> <!-- the tray icon is read from here -->
   </ItemGroup>
 
   <ItemGroup>

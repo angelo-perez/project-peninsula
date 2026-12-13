@@ -2,10 +2,15 @@ import { describe, expect, it } from 'vitest';
 import {
   currentPosition,
   formatTrackTime,
+  fractionFromPointer,
+  keyboardSeek,
   marqueeSpec,
+  nextRepeat,
+  nextSessionId,
   progressFraction,
   RING_CIRCUMFERENCE,
   ringOffset,
+  seekSeconds,
   subtitle,
   type MediaState,
 } from './nowplaying';
@@ -111,5 +116,83 @@ describe('marqueeSpec', () => {
     expect(short.shift).toBe(40);
     expect(long.shift).toBe(280);
     expect(long.seconds).toBeGreaterThan(short.seconds);
+  });
+});
+
+describe('fractionFromPointer', () => {
+  it('maps a pointer position along the bar', () => {
+    expect(fractionFromPointer(150, 100, 200)).toBe(0.25);
+  });
+
+  it('clamps outside the bar and survives a bar with no width', () => {
+    expect(fractionFromPointer(50, 100, 200)).toBe(0);
+    expect(fractionFromPointer(900, 100, 200)).toBe(1);
+    expect(fractionFromPointer(150, 100, 0)).toBe(0);
+  });
+});
+
+describe('seekSeconds', () => {
+  it('is the fraction of the track length', () => {
+    expect(seekSeconds(0.25, 200)).toBe(50);
+  });
+
+  it('clamps the fraction and handles an unknown length', () => {
+    expect(seekSeconds(3, 200)).toBe(200);
+    expect(seekSeconds(-1, 200)).toBe(0);
+    expect(seekSeconds(0.5, 0)).toBe(0);
+  });
+});
+
+describe('keyboardSeek', () => {
+  it('steps five seconds either way', () => {
+    expect(keyboardSeek('ArrowRight', 60, 200)).toBe(65);
+    expect(keyboardSeek('ArrowLeft', 60, 200)).toBe(55);
+  });
+
+  it('jumps to the ends with Home and End', () => {
+    expect(keyboardSeek('Home', 60, 200)).toBe(0);
+    expect(keyboardSeek('End', 60, 200)).toBe(200);
+  });
+
+  it('stays inside the track', () => {
+    expect(keyboardSeek('ArrowLeft', 2, 200)).toBe(0);
+    expect(keyboardSeek('ArrowRight', 198, 200)).toBe(200);
+  });
+
+  it('ignores other keys', () => {
+    expect(keyboardSeek('a', 60, 200)).toBeNull();
+    expect(keyboardSeek('Enter', 60, 200)).toBeNull();
+  });
+});
+
+describe('nextSessionId', () => {
+  const sessions = [
+    { id: 'spotify', appName: 'Spotify', isPlaying: true },
+    { id: 'brave', appName: 'Brave', isPlaying: false },
+    { id: 'vlc', appName: 'VLC', isPlaying: false },
+  ];
+
+  it('moves to the next player and wraps round', () => {
+    expect(nextSessionId(sessions, 'spotify')).toBe('brave');
+    expect(nextSessionId(sessions, 'vlc')).toBe('spotify');
+  });
+
+  it('starts from the first player when the current one is unknown', () => {
+    expect(nextSessionId(sessions, undefined)).toBe('spotify');
+    expect(nextSessionId(sessions, 'gone')).toBe('spotify');
+  });
+
+  it('has nowhere to go with fewer than two players', () => {
+    expect(nextSessionId(undefined, 'spotify')).toBeUndefined();
+    expect(nextSessionId([], 'spotify')).toBeUndefined();
+    expect(nextSessionId(sessions.slice(0, 1), 'spotify')).toBeUndefined();
+  });
+});
+
+describe('nextRepeat', () => {
+  it('cycles none, all, one, none like the host', () => {
+    expect(nextRepeat('none')).toBe('list');
+    expect(nextRepeat('list')).toBe('track');
+    expect(nextRepeat('track')).toBe('none');
   });
 });

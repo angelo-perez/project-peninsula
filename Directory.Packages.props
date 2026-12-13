@@ -7,6 +7,9 @@
     <!-- Floating until the first restore on a networked machine; then pin to the resolved version. -->
     <PackageVersion Include="Microsoft.Web.WebView2" Version="1.0.*" />
 
+    <!-- WASAPI loopback capture for the audio-reactive equalizer bars (MIT). Windows project only. -->
+    <PackageVersion Include="NAudio.Wasapi" Version="2.2.1" />
+
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageVersion Include="xunit" Version="2.9.3" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="3.0.2" />

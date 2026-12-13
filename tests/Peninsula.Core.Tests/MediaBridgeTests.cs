@@ -38,6 +38,16 @@ public class MediaBridgeTests
 
         public Task PreviousAsync(CancellationToken cancellationToken = default) => Record("previous");
 
+        public Task SeekAsync(TimeSpan position, CancellationToken cancellationToken = default) =>
+            Record($"seek:{position.TotalSeconds}");
+
+        public Task ToggleShuffleAsync(CancellationToken cancellationToken = default) => Record("shuffle");
+
+        public Task CycleRepeatAsync(CancellationToken cancellationToken = default) => Record("repeat");
+
+        public Task SelectSessionAsync(string? sessionId, CancellationToken cancellationToken = default) =>
+            Record($"select:{sessionId ?? "auto"}");
+
         public void Dispose()
         {
         }
@@ -54,9 +64,12 @@ public class MediaBridgeTests
         Position: TimeSpan.FromSeconds(62), Duration: TimeSpan.FromSeconds(244),
         ArtworkDataUrl: "data:image/png;base64,AAAA", CanGoNext: true, CanGoPrevious: false);
 
-    private static async Task<BridgeMessage> Call(PeninsulaApp app, string channel)
+    private static async Task<BridgeMessage> Call(PeninsulaApp app, string channel, string? payloadJson = null)
     {
-        var json = await app.Router.HandleAsync($$"""{"id":"1","kind":"request","channel":"{{channel}}"}""");
+        var request = payloadJson is null
+            ? $$"""{"id":"1","kind":"request","channel":"{{channel}}"}"""
+            : $$"""{"id":"1","kind":"request","channel":"{{channel}}","payload":{{payloadJson}}}""";
+        var json = await app.Router.HandleAsync(request);
         return JsonSerializer.Deserialize<BridgeMessage>(json!, BridgeJson.Options)!;
     }
 
@@ -70,6 +83,116 @@ public class MediaBridgeTests
         Assert.Equal("Midnight City", dto.Title);
         Assert.True(dto.CanGoNext);
         Assert.False(dto.CanGoPrevious);
+    }
+
+    [Fact]
+    public void ToDto_carries_seek_shuffle_repeat_and_sessions()
+    {
+        var state = Sample with
+        {
+            CanSeek = true,
+            Shuffle = true,
+            Repeat = RepeatMode.List,
+            SessionId = "spotify",
+            Sessions = [new MediaSessionInfo("spotify", "Spotify", true, "Midnight City"), new MediaSessionInfo("brave", "Brave", false, null)],
+        };
+
+        var dto = MediaBridge.ToDto(state)!;
+
+        Assert.True(dto.CanSeek);
+        Assert.True(dto.Shuffle);
+        Assert.Equal("list", dto.Repeat);
+        Assert.Equal("spotify", dto.SessionId);
+        Assert.Equal(["spotify", "brave"], dto.Sessions.Select(s => s.Id));
+    }
+
+    [Fact]
+    public void ToDto_leaves_unsupported_controls_absent()
+    {
+        var dto = MediaBridge.ToDto(Sample)!;
+
+        Assert.False(dto.CanSeek);
+        Assert.Null(dto.Shuffle);
+        Assert.Null(dto.Repeat);
+        Assert.Empty(dto.Sessions);
+    }
+
+    [Theory]
+    [InlineData(RepeatMode.None, "none")]
+    [InlineData(RepeatMode.Track, "track")]
+    [InlineData(RepeatMode.List, "list")]
+    public void ToDto_names_every_repeat_mode(RepeatMode mode, string expected)
+    {
+        Assert.Equal(expected, MediaBridge.ToDto(Sample with { Repeat = mode })!.Repeat);
+    }
+
+    [Fact]
+    public async Task Seek_passes_the_position_to_the_service()
+    {
+        var media = new FakeMedia();
+        var app = new PeninsulaApp(new MemoryStore(), new FakeAutostart(), media);
+
+        var response = await Call(app, MediaBridge.SeekChannel, """{"positionSeconds":90.5}""");
+
+        Assert.Null(response.Error);
+        Assert.Equal(["seek:90.5"], media.Calls);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("""{}""")]
+    [InlineData("""{"positionSeconds":"soon"}""")]
+    [InlineData("""{"positionSeconds":-1}""")]
+    [InlineData("""{"positionSeconds":1e999}""")]
+    [InlineData("""[1]""")]
+    public async Task Seek_rejects_a_missing_or_bad_position(string? payload)
+    {
+        var media = new FakeMedia();
+        var app = new PeninsulaApp(new MemoryStore(), new FakeAutostart(), media);
+
+        var response = await Call(app, MediaBridge.SeekChannel, payload);
+
+        Assert.NotNull(response.Error);
+        Assert.Empty(media.Calls);
+    }
+
+    [Fact]
+    public async Task Shuffle_and_repeat_reach_the_service()
+    {
+        var media = new FakeMedia();
+        var app = new PeninsulaApp(new MemoryStore(), new FakeAutostart(), media);
+
+        await Call(app, MediaBridge.ToggleShuffleChannel);
+        await Call(app, MediaBridge.CycleRepeatChannel);
+
+        Assert.Equal(["shuffle", "repeat"], media.Calls);
+    }
+
+    [Theory]
+    [InlineData("""{"sessionId":"brave"}""", "select:brave")]
+    [InlineData("""{"sessionId":null}""", "select:auto")]
+    [InlineData("""{}""", "select:auto")]
+    public async Task SelectSession_pins_a_player_or_returns_to_automatic(string payload, string expected)
+    {
+        var media = new FakeMedia();
+        var app = new PeninsulaApp(new MemoryStore(), new FakeAutostart(), media);
+
+        var response = await Call(app, MediaBridge.SelectSessionChannel, payload);
+
+        Assert.Null(response.Error);
+        Assert.Equal([expected], media.Calls);
+    }
+
+    [Fact]
+    public async Task SelectSession_rejects_a_non_string_id()
+    {
+        var media = new FakeMedia();
+        var app = new PeninsulaApp(new MemoryStore(), new FakeAutostart(), media);
+
+        var response = await Call(app, MediaBridge.SelectSessionChannel, """{"sessionId":5}""");
+
+        Assert.NotNull(response.Error);
+        Assert.Empty(media.Calls);
     }
 
     [Fact]

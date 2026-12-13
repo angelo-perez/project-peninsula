@@ -1,4 +1,15 @@
 import type { Bridge } from '../bridge';
+import { extractAccent } from './accent';
+
+export type RepeatMode = 'none' | 'track' | 'list';
+
+/** One player in the switcher. */
+export interface MediaSession {
+  id: string;
+  appName: string;
+  isPlaying: boolean;
+  title?: string;
+}
 
 /** Mirrors `MediaStateDto` in src/Peninsula.Core/Media/MediaBridge.cs. */
 export interface MediaState {
@@ -11,6 +22,14 @@ export interface MediaState {
   artworkDataUrl?: string;
   canGoNext: boolean;
   canGoPrevious: boolean;
+  /** The source lets us jump to a position. */
+  canSeek?: boolean;
+  /** Absent when the source has no shuffle control. */
+  shuffle?: boolean;
+  /** Absent when the source has no repeat control. */
+  repeat?: RepeatMode;
+  sessionId?: string;
+  sessions?: MediaSession[];
 }
 
 /** What the views need: the state, when it arrived (to keep counting) and since when it has been paused. */
@@ -20,6 +39,8 @@ export interface MediaSnapshot {
   receivedAt: number;
   /** `performance.now()` when playback stopped, or null while playing or when nothing is there. */
   pausedSince: number | null;
+  /** CSS colour taken from the cover art, or null (no art, or grey art): the island stays white. */
+  accent: string | null;
 }
 
 /** A paused session keeps the compact player pill for this long, then the island falls back to the clock. */
@@ -44,7 +65,7 @@ export function nextSnapshot(previous: MediaSnapshot, state: MediaState | null, 
     const wasPaused = previous.state !== null && !previous.state.isPlaying && previous.pausedSince !== null;
     pausedSince = wasPaused ? previous.pausedSince : nowMs;
   }
-  return { state, receivedAt: nowMs, pausedSince };
+  return { state, receivedAt: nowMs, pausedSince, accent: previous.accent };
 }
 
 export type MediaListener = (snapshot: MediaSnapshot) => void;
@@ -54,15 +75,18 @@ export type MediaListener = (snapshot: MediaSnapshot) => void;
  * they always agree and the host is asked once. Starts on the first subscriber.
  */
 export class MediaStore {
-  private snap: MediaSnapshot = { state: null, receivedAt: 0, pausedSince: null };
+  private snap: MediaSnapshot = { state: null, receivedAt: 0, pausedSince: null, accent: null };
   private readonly listeners = new Set<MediaListener>();
   private started = false;
   private sawEvent = false;
   private expiry: ReturnType<typeof setTimeout> | undefined;
+  /** The artwork the current accent belongs to. */
+  private accentSource: string | undefined;
 
   constructor(
     private readonly bridge: Bridge,
     private readonly now: () => number = () => performance.now(),
+    private readonly extract: (artworkDataUrl: string) => Promise<string | null> = extractAccent,
   ) {}
 
   get snapshot(): MediaSnapshot {
@@ -102,9 +126,26 @@ export class MediaStore {
   }
 
   private update(state: MediaState | null): void {
-    this.snap = nextSnapshot(this.snap, state, this.now());
+    const artwork = state?.artworkDataUrl;
+    const next = nextSnapshot(this.snap, state, this.now());
+    // The accent belongs to the cover: keep it while the cover is the same, drop it when the cover changes.
+    this.snap = artwork !== undefined && artwork === this.accentSource ? next : { ...next, accent: null };
+
+    if (artwork !== this.accentSource) {
+      this.accentSource = artwork;
+      if (artwork) this.loadAccent(artwork);
+    }
+
     this.scheduleExpiry();
     this.notify();
+  }
+
+  private loadAccent(artwork: string): void {
+    void this.extract(artwork).then((accent) => {
+      if (this.accentSource !== artwork) return; // the track moved on while we were reading the image
+      this.snap = { ...this.snap, accent };
+      this.notify();
+    });
   }
 
   /** Nothing happens when a pause "expires", so wake the listeners up at that moment. */

@@ -17,6 +17,8 @@ public partial class App : Application
     private WindowsMouseHook? _mouse;
     private WindowsHotkeyService? _hotkey;
     private WindowsMediaSessionService? _media;
+    private WindowsSpectrumSource? _spectrum;
+    private PeninsulaApp? _core;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -39,7 +41,9 @@ public partial class App : Application
         var settings = Task.Run(() => _settings.LoadAsync()).GetAwaiter().GetResult();
 
         _media = new WindowsMediaSessionService();
-        var core = new PeninsulaApp(_settings, new WindowsAutostartService(), _media);
+        _spectrum = new WindowsSpectrumSource();
+        var core = new PeninsulaApp(_settings, new WindowsAutostartService(), _media, _spectrum, new WindowsAlertSound());
+        _core = core;
         _window = new MainWindow(core, _fullscreen);
         _window.Show();
         _ = StartMediaAsync();
@@ -58,6 +62,9 @@ public partial class App : Application
     {
         _hotkey?.Dispose();
         _mouse?.Dispose();
+        _core?.Spectrum.Dispose();
+        _core?.Pomodoro.Dispose();
+        _spectrum?.Dispose();
         _media?.Dispose();
         _tray?.Dispose();
         _fullscreen?.Dispose();
@@ -100,16 +107,39 @@ public partial class App : Application
             System.Windows.Forms.ToolTipIcon.Warning);
     }
 
+    /// <summary>The app icon from the assembly's resources (the generic application icon if it cannot be read).</summary>
+    private static System.Drawing.Icon LoadTrayIcon()
+    {
+        try
+        {
+            var stream = GetResourceStream(new Uri("pack://application:,,,/Assets/peninsula.ico"))?.Stream;
+            if (stream is not null)
+            {
+                using (stream)
+                {
+                    return new System.Drawing.Icon(stream);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or UriFormatException)
+        {
+            // Fall through: a missing icon must not stop the app from starting.
+        }
+
+        return System.Drawing.SystemIcons.Application;
+    }
+
     private void CreateTrayIcon()
     {
         var menu = new System.Windows.Forms.ContextMenuStrip();
         menu.Items.Add("Hide / Show island", image: null, (_, _) => _window?.ToggleVisibility());
+        menu.Items.Add("Settings...", image: null, (_, _) => _window?.ShowSettings());
         menu.Items.Add("Quit Peninsula", image: null, (_, _) => Shutdown());
 
         _tray = new System.Windows.Forms.NotifyIcon
         {
             Text = "Peninsula",
-            Icon = System.Drawing.SystemIcons.Application, // TODO: replace with the real app icon.
+            Icon = LoadTrayIcon(),
             ContextMenuStrip = menu,
             Visible = true,
         };
