@@ -19,7 +19,7 @@ Legend: ✅ done, 🔨 scaffolded, ⬜ not started, 💡 idea to decide on
 | --- | --- | --- |
 | Clock + world clocks | none | 🔨 clock done, world clocks ⬜ |
 | Now Playing | `IMediaSessionService` via `GlobalSystemMediaTransportControlsSessionManager` | 🔨 built (seek, shuffle/repeat, player switcher, cover accent), awaiting hands-on check |
-| Focus timer | none (Core timer + UI) | ⬜ |
+| Focus timer (Pomodoro) | Core timer, `IAlertSound` | 🔨 built (focus/break lengths, chime and island alert, split compact island), awaiting hands-on check; long breaks, a start/stop hotkey and toast notifications ⬜ |
 | Notes scratchpad (autosave) | local file store | ⬜ |
 | Inbox (Windows notifications) | `INotificationFeed` via `UserNotificationListener` | ⬜ |
 | Clipboard history | `IClipboardHistoryService` via clipboard format listener | ⬜ |

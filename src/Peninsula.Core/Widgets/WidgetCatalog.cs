@@ -10,6 +10,7 @@ public static class WidgetCatalog
     [
         new("clock", "Clock"),
         new("nowplaying", "Now Playing"),
+        new("pomodoro", "Pomodoro", Since: 2),
     ];
 
     public static IReadOnlyList<string> DefaultOrder { get; } = [.. All.Where(w => w.DefaultEnabled).Select(w => w.Id)];

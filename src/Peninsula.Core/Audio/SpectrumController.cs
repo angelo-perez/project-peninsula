@@ -1,4 +1,5 @@
 using Peninsula.Core.Platform;
+using Peninsula.Core.Settings;
 
 namespace Peninsula.Core.Audio;
 
@@ -98,6 +99,9 @@ public sealed class SpectrumController : IDisposable
 
         Reevaluate();
     }
+
+    /// <summary>The user's <c>visualizerSensitivity</c> setting: passed to the source as its contrast.</summary>
+    public void SetSensitivity(double sensitivity) => _source.SetContrast(VisualizerSensitivity.ContrastFor(sensitivity));
 
     public void Dispose()
     {

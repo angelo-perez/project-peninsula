@@ -66,6 +66,11 @@ defined in `BridgeMessage.cs` and mirrored in `ui/src/bridge.ts`. Channels so fa
 | `media.changed` | event | Playback changed: new track, play/pause, seek. Same shape as `media.getState` |
 | `media.spectrum` | event | `{ bands }`: 5 levels from 0 to 1 (bass first), about 30 per second, only while the UI asked for them |
 | `media.spectrumStatus` | event | `{ available }`: real bars became possible or impossible (for example capture failed) |
+| `pomodoro.getState` | request | The timer: `{ phase, status, durationSeconds, remainingSeconds, completedFocusSessions, settings }` (phase `focus`/`break`, status `idle`/`running`/`paused`) |
+| `pomodoro.start` / `pause` / `reset` / `skip` | request | Drive the timer; each answers with the new state |
+| `pomodoro.configure` | request | `{ workMinutes, breakMinutes, autoStartNext, sound }` (any subset): clamp, save to settings, apply |
+| `pomodoro.changed` | event | The timer changed; same shape as `pomodoro.getState` |
+| `pomodoro.completed` | event | `{ finished, next, autoStarted }`: a period ran out (arrives just before the `changed` that follows it) |
 | `host.fullscreenChanged` | event | A fullscreen app started or stopped |
 | `host.toggleRequested` | event | The user middle-clicked the island: expand or collapse |
 | `host.dismissRequested` | event | The user clicked elsewhere while expanded, or the island was hidden: collapse |
@@ -142,14 +147,29 @@ playing, or paused for less than two minutes; after that the clock pill returns.
   off by `prefers-reduced-motion` (the title falls back to an ellipsis).
 - In the browser mock, `__peninsulaMock.emit('media.changed', {...})` simulates playback for design work.
 
-### ADR-10: Audio-reactive equalizer bars
+### ADR-10: Audio-reactive visualizer
 
-The five thin bars in the player pill follow the real audio, not a timer.
+The visualizer in the player pill follows the real audio, not a timer. It is a 30x30 circle that mirrors the round
+disc on the other side of the pill, drawn on a `<canvas>` by `ui/src/widgets/visualizer.ts`.
+
+- **Six looks, one renderer.** Each look (`framed` default, `sunburst`, `segments`, `breathing`, `blob`, `dots`) is a
+  pure function from the five band levels to a short list of shapes (lines, arcs, rings, discs, a closed blob);
+  one painter draws them. Bands are mirrored about the vertical axis (`interpLevel`: bass at the top), so every
+  look is symmetrical. The geometry is unit tested, including that nothing leaves the square.
+- **Frame loop.** A rAF loop (about 30 fps) smooths the displayed levels toward the target (`smoothLevels`: fast
+  attack, slow release, frame-rate independent) and stops once they settle, so a paused or hidden pill costs nothing.
+  Modes: live (host bands), sim (`simLevels`, when audio is unavailable), still (reduced motion), flat (resting).
+- **Choice.** Setting `visualizerStyle` (`VisualizerStyles` in Core validates it, unknown falls back to `framed`; no
+  settings version bump because a missing key means the default). The page keeps it in `VisualizerStyleStore`
+  and saves with `patchSettings` (`settingsWriter.ts`), a per-bridge serialized read-modify-write shared with the
+  compact pins. A waveform button in the gutter of the expanded Now Playing view opens a strip of six live
+  previews over the title and controls. The previews use `simLevels`, never the capture (below).
 
 ```
  WASAPI loopback (default output) -> mono ring buffer -> every ~33 ms: 2048-sample Hann FFT
-   -> 5 log bands (60 Hz-14 kHz, +3 dB per band tilt) -> dB to 0..1 -> per-band auto gain
-   -> attack/release smoothing (25 ms up, 160 ms down) -> `media.spectrum { bands }` -> bars (scaleY, 40 ms transition)
+   -> 5 log bands (60 Hz-14 kHz, +3 dB per band tilt) -> dB to 0..1 -> per-band auto gain + contrast
+   -> attack/release smoothing (20 ms up, 100 ms down) -> `media.spectrum { bands }` -> canvas visualizer
+   (only fills in between frames: 20 ms up, 70 ms down)
 ```
 
 - **Split.** Core owns the maths and the rules (`SpectrumAnalyzer`, `BandSmoother`, `SpectrumController`,
@@ -161,9 +181,16 @@ The five thin bars in the player pill follow the real audio, not a timer.
   island), so expanding, tucking, hiding or pausing releases the audio device. The controller calls the source
   outside its frame lock, because stopping the source may wait for its capture thread.
 - **Auto gain.** A fixed loudness range leaves quiet tracks nearly still and pins loud, compressed ones at the
-  top, so `BandAutoGain` scales each band against its own recent peak (it rises at once, falls with a 6 s time
+  top, so `BandAutoGain` scales each band against its own recent peak (it rises at once, falls with a 4 s time
   constant). A minimum reference (0.3) caps the lift at about 3.3x so silence and hiss are not blown up into
-  movement. The reference and smoothing numbers are single constants, easy to retune by ear.
+  movement. Peak scaling alone left most of the music at 70 to 90 percent of the bar, so the visualizer looked
+  barely responsive; a contrast curve (scaled level squared) keeps steady signals and peaks at full height but
+  lets the body of the music fall away, so beats show. Smoothing is split in two: the host's is short and the page's
+  only interpolates between frames, because stacking two long ones made the look lag. The reference and smoothing
+  numbers are single constants, easy to retune by ear. The contrast is the user's `visualizerSensitivity`
+  (0.5 to 2, default 1, clamped in `AppSettings.Normalized`), mapped by `VisualizerSensitivity.ContrastFor` to an
+  exponent of 1 to 4; `SpectrumBridge` reads it with `audioVisualizer` when the pill starts asking, and
+  `ISpectrumSource.SetContrast` (a default no-op) passes it to the source, where it applies at once.
 - **Silence and devices.** WASAPI sends no packets in silence, so a timer, not the packets, drives the output and
   the bars fall to zero. A change of the default output device restarts capture; repeated failures raise
   `Failed`, the controller reports `available: false`, and the UI falls back to a plain CSS animation so
@@ -172,6 +199,49 @@ The five thin bars in the player pill follow the real audio, not a timer.
   stored or sent. It hears the whole output (not only the tracked player). The `audioVisualizer` setting
   (default on) turns it off, and the README privacy section says so.
 - **Possible later:** per-app capture with Windows process loopback, to follow only the tracked player.
+
+### ADR-11: The Pomodoro clock lives in the host
+
+A timer in the page would be throttled when the WebView is hidden (`Win+Alt+P`, or Chromium's background timer
+limits after a few minutes) and web audio has autoplay limits, so the alert could come late or silent. Core
+owns the clock instead.
+
+- `PomodoroTimer` (Core, unit tested with a manual `TimeProvider`) is a small state machine: phase focus or
+  break, status idle, running or paused. It uses the wall clock, so a period that ends while the machine sleeps
+  is finished on wake. When a period ends it raises `Completed`, then moves to the other phase: idle, waiting
+  for Start, or running at once with `pomodoro.autoStartNext`. Skip and Reset never raise `Completed`.
+- `PomodoroBridge` re-reads `settings.json` before each command (as `media.setSpectrum` does), so hand edits
+  apply; `pomodoro.configure` clamps (focus 1 to 180 min, break 1 to 60), saves and applies. A running period
+  keeps its length; new lengths apply from the next one.
+- **The chime is played by the host**, not the page. `IAlertSound` (Core) has a Windows implementation that
+  synthesises a few soft bell notes (rising for "break time", falling for "back to focus") and plays them through
+  the default output in shared mode with NAudio, which is already a dependency. No sound files, no licensing; it
+  never throws, so without an output device only the visual alert shows. It sounds even when the island is hidden.
+- The UI mirrors the timer in `PomodoroStore` and counts down locally between events; the host stays the truth.
+- Timer state is not saved across restarts; the lengths and switches are (`settings.pomodoro`).
+- **Settings migration.** `settingsVersion` was added with this widget. A file without one is version 1, and on
+  load `MigratedFrom(1)` appends the widgets introduced later (`WidgetDescriptor.Since`) once, so existing
+  installs get the timer without editing `settings.json`. Removing it afterwards sticks.
+
+### ADR-12: A split compact island, and choosing what it shows
+
+With Now Playing and the timer both active, one pill would be crowded, so the compact island can show two:
+the player pill and a small "satellite" pill beside it (80x38: ring and time), in the manner of the iPhone's
+island. Setting `compactWidgets` (default `nowplaying`, `pomodoro`) says which widgets may claim the compact
+pill; the expanded island has a small pin in the margin beside each widget to flip it.
+
+- `pickCompactLayout` (`registry.ts`, unit tested) returns `{ main, satellite }`: candidates are the active, pinned
+  widgets, ordered urgent first then by priority (music 10, timer 5); the first owns the pill and the next one
+  that can draw a satellite (`CompactSpec.satellite`, `Widget.renderSatellite`) sits beside it. The timer alone
+  gets its own full pill (156x38); nothing active or pinned gives the clock.
+- **Alerts take the pill.** When a period ends the timer reports itself `urgent` for six seconds: it takes the
+  main pill even from the music (and even if unpinned), glows in the colour of what comes next and says "Break
+  time" or "Back to focus"; then the layout returns. Reduced motion keeps the glow steady.
+- The pill and the satellite are centred as one group in a flex `.stage`, so the pair shifts together when the
+  timer appears. `island.setSize` reports the union width (pill, 8 px gap, satellite), so the host's hit rect for
+  the middle click covers both. The window is still sized once (ADR-5); expanded is now 400x260 to fit the timer.
+- Pins are saved by reading the settings, changing only `compactWidgets` and writing them back
+  (`ui/src/compactPins.ts`), because `settings.update` replaces the whole record.
 
 ### ADR-6: Local-only data
 

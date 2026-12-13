@@ -1,11 +1,16 @@
+import { button, div, icon, SVG_NS } from '../dom';
+import { getSpectrumStore, type SpectrumSnapshot } from './spectrumStore';
 import {
-  BAR_COUNT,
-  barScale,
-  getSpectrumStore,
-  orderBands,
-  snapToDevicePixels,
-  type SpectrumSnapshot,
-} from './spectrumStore';
+  createVisualizerCanvas,
+  DEFAULT_VISUALIZER,
+  FLAT_LEVELS,
+  simLevels,
+  smoothLevels,
+  STILL_LEVELS,
+  VISUALIZER_STYLES,
+  type VisualizerStyle,
+} from './visualizer';
+import { getVisualizerStyleStore } from './visualizerStyle';
 import {
   getMediaStore,
   isCompactActive,
@@ -132,36 +137,8 @@ const ICONS = {
   repeat: 'M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z',
   repeatOne: 'M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4zm-4-2V9h-1l-2 1v1h1.5v4H13z',
   swap: 'M6.99 11 3 15l3.99 4v-3H14v-2H6.99v-3zM21 9l-3.99-4v3H10v2h7.01v3L21 9z',
+  wave: 'M7 18h2V6H7v12zm4 4h2V2h-2v20zm-8-8h2v-4H3v4zm12 4h2V6h-2v12zm4-8v4h2v-4h-2z',
 } as const;
-
-const SVG_NS = 'http://www.w3.org/2000/svg';
-
-function icon(path: string): SVGSVGElement {
-  const svg = document.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('aria-hidden', 'true');
-  const shape = document.createElementNS(SVG_NS, 'path');
-  shape.setAttribute('d', path);
-  svg.append(shape);
-  return svg;
-}
-
-function div(className: string, parent?: HTMLElement): HTMLDivElement {
-  const element = document.createElement('div');
-  element.className = className;
-  parent?.append(element);
-  return element;
-}
-
-function button(label: string, parent: HTMLElement): HTMLButtonElement {
-  const element = document.createElement('button');
-  element.type = 'button';
-  element.className = 'np-button';
-  element.title = label;
-  element.setAttribute('aria-label', label);
-  parent.append(element);
-  return element;
-}
 
 export const nowPlayingWidget: Widget = {
   id: 'nowplaying',
@@ -169,6 +146,7 @@ export const nowPlayingWidget: Widget = {
 
   /** While something is playing (or recently paused) the compact pill becomes the player. */
   compact: {
+    label: 'music',
     priority: 10,
     size: COMPACT_PLAYER_SIZE,
     observe: ({ bridge }, setActive) =>
@@ -216,19 +194,11 @@ export const nowPlayingWidget: Widget = {
     title.append(titleText);
     const sub = div('npc-sub', text);
 
-    // Thin equalizer bars. Real audio drives them when the host can supply a spectrum; see paintBars.
-    const eq = div('npc-eq', view);
-    for (let i = 0; i < BAR_COUNT; i++) eq.append(document.createElement('i'));
-    const bars = [...eq.children] as HTMLElement[];
-
-    /** Bar and gap sizes that are whole device pixels, so the spacing is identical at any display scaling. */
-    const applyBarMetrics = (): void => {
-      const ratio = window.devicePixelRatio || 1;
-      eq.style.setProperty('--bar-width', `${snapToDevicePixels(2, ratio)}px`);
-      eq.style.setProperty('--bar-gap', `${snapToDevicePixels(2, ratio)}px`);
-    };
-    applyBarMetrics();
-    window.addEventListener('resize', applyBarMetrics); // moving to a screen with other scaling resizes the page
+    // The visualizer mirrors the disc on the other side of the pill. Its look is the user's choice (see
+    // visualizer.ts); real audio drives it when the host can supply a spectrum, see setMode.
+    const viz = createVisualizerCanvas();
+    viz.canvas.className = 'npc-viz';
+    view.append(viz.canvas);
 
     root.replaceChildren(view);
 
@@ -243,35 +213,72 @@ export const nowPlayingWidget: Widget = {
     let visible = visibility?.isVisible() ?? true;
     let releaseSpectrum: (() => void) | undefined;
 
+    let vizStyle: VisualizerStyle = DEFAULT_VISUALIZER;
+    let vizColor = '#fff';
+    let vizMode: 'flat' | 'live' | 'sim' | 'still' = 'flat';
+    let vizTarget: readonly number[] = FLAT_LEVELS;
+    let vizShown: number[] = [...FLAT_LEVELS];
+    let vizFrame: number | undefined;
+    let vizLastAt = 0;
+
+    const drawViz = (now: number): void => viz.draw(vizStyle, vizShown, now / 1000, vizColor);
+
+    /** One animation frame (about 30 a second). Goes on while the levels move and stops once they have settled. */
+    const vizStep = (now: number): void => {
+      vizFrame = undefined;
+      if (disposed) return;
+      if (now - vizLastAt < 28) {
+        vizFrame = requestAnimationFrame(vizStep);
+        return;
+      }
+      const dt = vizLastAt === 0 ? 1 / 30 : Math.min(0.25, (now - vizLastAt) / 1000);
+      vizLastAt = now;
+      const target = vizMode === 'sim' ? simLevels(now / 1000) : vizTarget;
+      vizShown = smoothLevels(vizShown, target, dt);
+      drawViz(now);
+      const settled = vizShown.every((level, i) => Math.abs(level - (target[i] ?? 0)) < 0.01);
+      if (vizMode === 'live' || vizMode === 'sim' || !settled) vizFrame = requestAnimationFrame(vizStep);
+      else vizLastAt = 0;
+    };
+
+    /** Wakes the loop: it draws a frame, and carries on only while the levels are moving. */
+    const refreshViz = (): void => {
+      if (!disposed) vizFrame ??= requestAnimationFrame(vizStep);
+    };
+
+    const stopWatchingStyle = getVisualizerStyleStore(bridge).subscribe((next) => {
+      vizStyle = next;
+      refreshViz();
+    });
+
     /**
-     * What the bars show: the real spectrum when the host supplies one ('live'), a plain animation when it cannot
-     * ('sim'), a still half-height row for reduced motion ('still'), and a flat baseline when nothing is playing
+     * What the visualizer shows: the real spectrum when the host supplies one ('live'), made-up levels when it
+     * cannot ('sim'), a steady frame for reduced motion ('still'), and the resting look when nothing is playing
      * or the host has not answered yet ('flat').
      */
-    const paintBars = (snapshot: SpectrumSnapshot | undefined): void => {
+    const setMode = (snapshot: SpectrumSnapshot | undefined): void => {
       const playing = latest?.state?.isPlaying === true;
-      let mode: 'flat' | 'live' | 'sim' | 'still' = 'flat';
+      let mode: typeof vizMode = 'flat';
       if (playing && reducedMotion.matches) mode = 'still';
       else if (playing && snapshot?.available === true) mode = 'live';
       else if (playing && snapshot?.available === false) mode = 'sim';
 
-      eq.dataset.mode = mode;
-      const levels = orderBands(snapshot?.bands ?? []);
-      bars.forEach((barElement, i) => {
-        barElement.style.transform = mode === 'live' ? `scaleY(${barScale(levels[i] ?? 0)})` : '';
-      });
+      vizMode = mode;
+      viz.canvas.dataset.mode = mode;
+      vizTarget = mode === 'live' ? (snapshot?.bands ?? FLAT_LEVELS) : mode === 'still' ? STILL_LEVELS : FLAT_LEVELS;
+      refreshViz();
     };
 
-    /** Listen to the audio only while the bars are on screen, moving, and allowed to. */
+    /** Listen to the audio only while the visualizer is on screen, moving, and allowed to. */
     const syncSpectrum = (): void => {
       const wanted = latest?.state?.isPlaying === true && visible && !reducedMotion.matches;
       if (wanted && !releaseSpectrum) {
-        releaseSpectrum = spectrum.acquire(paintBars);
+        releaseSpectrum = spectrum.acquire(setMode);
       } else if (!wanted && releaseSpectrum) {
         releaseSpectrum();
         releaseSpectrum = undefined;
       }
-      if (!wanted) paintBars(undefined);
+      if (!wanted) setMode(undefined);
     };
 
     const stopWatchingVisibility = visibility?.subscribe((nowVisible) => {
@@ -315,6 +322,7 @@ export const nowPlayingWidget: Widget = {
 
       view.classList.toggle('npc-idle', state === null);
       view.style.setProperty('--accent', snapshot.accent ?? '#fff');
+      vizColor = snapshot.accent ?? '#fff';
       view.classList.toggle('npc-paused', state !== null && !state.isPlaying);
       titleText.textContent = state?.title ?? 'Nothing playing';
       sub.textContent = state ? subtitle(state) : '';
@@ -357,8 +365,9 @@ export const nowPlayingWidget: Widget = {
       clearTimeout(flashTimer);
       releaseSpectrum?.();
       releaseSpectrum = undefined;
+      if (vizFrame !== undefined) cancelAnimationFrame(vizFrame);
+      stopWatchingStyle();
       stopWatchingVisibility?.();
-      window.removeEventListener('resize', applyBarMetrics);
       unsubscribe();
     };
   },
@@ -414,6 +423,73 @@ export const nowPlayingWidget: Widget = {
     let ticker: ReturnType<typeof setInterval> | undefined;
     let dragFraction: number | null = null;
     let disposed = false;
+
+    // Visualizer style: a small button in the gutter opens a strip of live previews over the title and controls.
+    // The previews use made-up levels and never listen to the audio: only the visible compact pill may start
+    // the capture (ADR-10).
+    const styleStore = getVisualizerStyleStore(bridge);
+    const vizButton = button('Visualizer style', view, 'np-viz-button');
+    vizButton.append(icon(ICONS.wave));
+    vizButton.setAttribute('aria-expanded', 'false');
+    const vizPanel = div('np-viz-panel', view);
+    vizPanel.hidden = true;
+    vizPanel.setAttribute('role', 'group');
+    vizPanel.setAttribute('aria-label', 'Visualizer style');
+    const tiles = VISUALIZER_STYLES.map(({ id, label }) => {
+      const tile = button(label, vizPanel, 'np-viz-tile');
+      const art = createVisualizerCanvas();
+      tile.append(art.canvas);
+      tile.addEventListener('click', () => {
+        styleStore.set(id);
+        closePicker();
+      });
+      return { id, tile, art };
+    });
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let previewFrame: number | undefined;
+    let shownStyle: VisualizerStyle = styleStore.style;
+
+    const drawPreviews = (now: number): void => {
+      const levels = reducedMotion.matches ? STILL_LEVELS : simLevels(now / 1000);
+      const color = latest.accent ?? '#fff';
+      for (const { id, art } of tiles) art.draw(id, levels, now / 1000, color);
+    };
+    const previewLoop = (now: number): void => {
+      previewFrame = undefined;
+      if (disposed || vizPanel.hidden) return;
+      drawPreviews(now);
+      if (!reducedMotion.matches) previewFrame = requestAnimationFrame(previewLoop);
+    };
+    const markCurrent = (): void => {
+      for (const { id, tile } of tiles) {
+        tile.classList.toggle('on', id === shownStyle);
+        tile.setAttribute('aria-pressed', String(id === shownStyle));
+      }
+    };
+    const onEscape = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') closePicker();
+    };
+    function closePicker(): void {
+      vizPanel.hidden = true;
+      vizButton.classList.remove('on');
+      vizButton.setAttribute('aria-expanded', 'false');
+      document.removeEventListener('keydown', onEscape);
+      if (previewFrame !== undefined) cancelAnimationFrame(previewFrame);
+      previewFrame = undefined;
+    }
+    function openPicker(): void {
+      vizPanel.hidden = false;
+      vizButton.classList.add('on');
+      vizButton.setAttribute('aria-expanded', 'true');
+      document.addEventListener('keydown', onEscape);
+      drawPreviews(performance.now());
+      previewFrame ??= requestAnimationFrame(previewLoop);
+    }
+    vizButton.addEventListener('click', () => (vizPanel.hidden ? openPicker() : closePicker()));
+    const stopWatchingStyle = styleStore.subscribe((style) => {
+      shownStyle = style;
+      markCurrent();
+    });
 
     const paintProgress = (): void => {
       const state = latest.state;
@@ -579,6 +655,8 @@ export const nowPlayingWidget: Widget = {
     return () => {
       disposed = true;
       clearInterval(ticker);
+      closePicker();
+      stopWatchingStyle();
       unsubscribe();
     };
   },

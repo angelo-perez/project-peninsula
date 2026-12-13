@@ -9,8 +9,11 @@ export type IslandState = 'tucked' | 'compact' | 'expanded';
 export const SIZES: Record<IslandState, Size> = {
   tucked: { width: 120, height: 4 },
   compact: { width: 164, height: 32 },
-  expanded: { width: 400, height: 156 },
+  expanded: { width: 400, height: 260 },
 };
+
+/** Space between the compact pill and a satellite pill beside it. Keep in sync with `.satellite` in styles.css. */
+export const SATELLITE_GAP = 8;
 
 /** Must match the CSS transition duration in styles.css. */
 export const TRANSITION_MS = 240;

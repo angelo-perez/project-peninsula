@@ -191,17 +191,90 @@ export function createMockBridge(): MockBridge {
     return null;
   };
 
+  // A made-up Pomodoro timer that follows the host's rules (see PomodoroTimer.cs). Lengths are minutes and may be
+  // fractions, so a cycle can be tried in seconds: __peninsulaMock.request('pomodoro.configure', { workMinutes: 0.1 }).
+  type MockPhase = 'focus' | 'break';
+  const pomoSettings = { workMinutes: 25, breakMinutes: 5, autoStartNext: false, sound: true };
+  const pomo = { phase: 'focus' as MockPhase, status: 'idle' as 'idle' | 'running' | 'paused', duration: 1500, remaining: 1500, endsAt: 0, completed: 0 };
+  let pomoTimer: ReturnType<typeof setTimeout> | undefined;
+  const pomoLength = (phase: MockPhase): number => (phase === 'focus' ? pomoSettings.workMinutes : pomoSettings.breakMinutes) * 60;
+  const pomoLeft = (): number => (pomo.status === 'running' ? Math.max(0, (pomo.endsAt - Date.now()) / 1000) : pomo.remaining);
+  const pomoState = () => ({
+    phase: pomo.phase,
+    status: pomo.status,
+    durationSeconds: pomo.duration,
+    remainingSeconds: Math.round(pomoLeft() * 10) / 10,
+    completedFocusSessions: pomo.completed,
+    settings: { ...pomoSettings },
+  });
+  const pomoPrepare = (phase: MockPhase): void => {
+    clearTimeout(pomoTimer);
+    pomo.phase = phase;
+    pomo.status = 'idle';
+    pomo.duration = pomo.remaining = pomoLength(phase);
+  };
+  const pomoRun = (): void => {
+    pomo.status = 'running';
+    pomo.endsAt = Date.now() + pomo.remaining * 1000;
+    clearTimeout(pomoTimer);
+    pomoTimer = setTimeout(pomoFinish, pomo.remaining * 1000);
+  };
+  function pomoFinish(): void {
+    const finished = pomo.phase;
+    const next: MockPhase = finished === 'focus' ? 'break' : 'focus';
+    if (finished === 'focus') pomo.completed++;
+    pomoPrepare(next);
+    if (pomoSettings.autoStartNext) pomoRun();
+    emit('pomodoro.completed', { finished, next, autoStarted: pomoSettings.autoStartNext });
+    emit('pomodoro.changed', pomoState());
+  }
+  /** Runs a command like the host does, then announces and returns the new state. */
+  const pomoCommand = (apply: () => void): ReturnType<typeof pomoState> => {
+    apply();
+    emit('pomodoro.changed', pomoState());
+    return pomoState();
+  };
+
+  // Settings as the host would keep them. The UI replaces the whole record on `settings.update`.
+  let mockSettings: Record<string, unknown> = {
+    enabledWidgets: ['clock', 'nowplaying', 'pomodoro'],
+    startWithWindows: false,
+    hideOnFullscreen: true,
+    compactWidgets: ['nowplaying', 'pomodoro'],
+    visualizerStyle: 'framed',
+  };
+
   const handlers: Record<string, (payload: unknown) => unknown> = {
     'app.getInfo': () => ({ name: 'Peninsula (browser mock)', version: '0.0.0-dev' }),
     'widgets.list': () => [
       { id: 'clock', displayName: 'Clock', defaultEnabled: true },
       { id: 'nowplaying', displayName: 'Now Playing', defaultEnabled: true },
+      { id: 'pomodoro', displayName: 'Pomodoro', defaultEnabled: true },
     ],
-    'settings.get': () => ({
-      enabledWidgets: ['clock', 'nowplaying'],
-      startWithWindows: false,
-      hideOnFullscreen: true,
-    }),
+    'settings.get': () => ({ ...mockSettings }),
+    'pomodoro.getState': () => pomoState(),
+    'pomodoro.start': () =>
+      pomoCommand(() => {
+        if (pomo.status !== 'running') pomoRun();
+      }),
+    'pomodoro.pause': () =>
+      pomoCommand(() => {
+        if (pomo.status !== 'running') return;
+        pomo.remaining = pomoLeft();
+        pomo.status = 'paused';
+        clearTimeout(pomoTimer);
+      }),
+    'pomodoro.reset': () =>
+      pomoCommand(() => {
+        pomo.completed = 0;
+        pomoPrepare('focus');
+      }),
+    'pomodoro.skip': () => pomoCommand(() => pomoPrepare(pomo.phase === 'focus' ? 'break' : 'focus')),
+    'pomodoro.configure': (payload) =>
+      pomoCommand(() => {
+        Object.assign(pomoSettings, payload as Partial<typeof pomoSettings>);
+        if (pomo.status === 'idle') pomoPrepare(pomo.phase);
+      }),
     'media.getState': () => state(),
     'media.playPause': () => change((t) => void (t.isPlaying = !t.isPlaying)),
     'media.next': () => null,
@@ -229,7 +302,10 @@ export function createMockBridge(): MockBridge {
       setSpectrum((payload as { active?: boolean } | undefined)?.active === true);
       return { available: true };
     },
-    'settings.update': (payload) => payload,
+    'settings.update': (payload) => {
+      mockSettings = { ...(payload as Record<string, unknown>) };
+      return mockSettings;
+    },
     'island.setSize': () => null,
     'island.setInteractive': () => null,
   };

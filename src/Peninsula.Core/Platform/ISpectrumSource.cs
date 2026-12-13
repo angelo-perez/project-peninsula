@@ -24,4 +24,12 @@ public interface ISpectrumSource : IDisposable
 
     /// <summary>Stops capturing and releases the device. Safe to call when already stopped.</summary>
     void StopCapture();
+
+    /// <summary>
+    /// The contrast of the levels (see <c>BandAutoGain</c>): higher makes the bars react harder to beats. May be
+    /// called at any time, also while running. Sources that do not shape their levels can ignore it.
+    /// </summary>
+    void SetContrast(double contrast)
+    {
+    }
 }

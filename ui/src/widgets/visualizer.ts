@@ -1,0 +1,308 @@
+/**
+ * The audio visualizer next to the disc in the player pill. Six looks share one tiny renderer: each look turns five
+ * band levels (bass first, 0..1) into a list of simple shapes in a 30x30 space, and one function paints them on a
+ * canvas. Keeping the geometry pure makes the looks easy to test and to tune.
+ */
+
+export const VISUALIZER_STYLES = [
+  { id: 'framed', label: 'Framed bars' },
+  { id: 'sunburst', label: 'Sunburst' },
+  { id: 'segments', label: 'Segmented ring' },
+  { id: 'breathing', label: 'Breathing ring' },
+  { id: 'blob', label: 'Soft blob' },
+  { id: 'dots', label: 'Dot ring' },
+] as const;
+
+export type VisualizerStyle = (typeof VISUALIZER_STYLES)[number]['id'];
+
+/** Matches `VisualizerStyles.Default` in Core. */
+export const DEFAULT_VISUALIZER: VisualizerStyle = 'framed';
+
+/** Side of the square the looks are drawn in, in CSS pixels. Same footprint as the disc. */
+export const VISUALIZER_SIZE = 30;
+const C = VISUALIZER_SIZE / 2;
+
+export function isVisualizerStyle(value: unknown): value is VisualizerStyle {
+  return VISUALIZER_STYLES.some((style) => style.id === value);
+}
+
+/** What `visualizerStyle` in the settings means for the page: a known look, otherwise the default. */
+export function visualizerStyleOrDefault(value: unknown): VisualizerStyle {
+  return isVisualizerStyle(value) ? value : DEFAULT_VISUALIZER;
+}
+
+export type Shape =
+  | { kind: 'line'; x1: number; y1: number; x2: number; y2: number; width: number; alpha: number }
+  | { kind: 'arc'; r: number; from: number; to: number; width: number; alpha: number }
+  | { kind: 'ring'; r: number; width: number; alpha: number }
+  | { kind: 'disc'; x: number; y: number; r: number; alpha: number }
+  | { kind: 'blob'; points: readonly (readonly [number, number])[]; fillAlpha: number; width: number };
+
+const rad = (deg: number): number => (deg * Math.PI) / 180;
+const clamp01 = (n: number): number => Math.min(1, Math.max(0, Number.isFinite(n) ? n : 0));
+
+/** A point `r` from the centre, `deg` clockwise from the top. */
+const at = (r: number, deg: number): [number, number] => [C + r * Math.sin(rad(deg)), C - r * Math.cos(rad(deg))];
+
+/**
+ * The level at `deg` clockwise from the top. The bands are mirrored about the vertical axis: bass at the top,
+ * treble at the bottom, so every look is left-right symmetrical.
+ */
+export function interpLevel(bands: readonly number[], deg: number): number {
+  const last = bands.length - 1;
+  if (last < 0) return 0;
+  const wrapped = ((deg % 360) + 360) % 360;
+  const x = (Math.min(wrapped, 360 - wrapped) / 180) * last;
+  const i = Math.floor(x);
+  const f = x - i;
+  const a = clamp01(bands[i] ?? 0);
+  const b = clamp01(bands[Math.min(i + 1, last)] ?? 0);
+  return a + (b - a) * f;
+}
+
+type Look = (levels: readonly number[], t: number) => Shape[];
+
+/** Five classic bars in a faint circle. Bass in the middle, treble toward the edges. */
+const framed: Look = (b) => {
+  const order = [3, 1, 0, 2, 4];
+  const shapes: Shape[] = [{ kind: 'ring', r: 13.6, width: 1, alpha: 0.35 }];
+  order.forEach((band, i) => {
+    const h = 2.4 + clamp01(b[band] ?? 0) * 13;
+    const x = C - 6.4 + i * 3.2;
+    // A line with round caps, so the bar is `h` tall including the caps.
+    shapes.push({ kind: 'line', x1: x, y1: C - h / 2 + 1, x2: x, y2: C + h / 2 - 1, width: 2, alpha: 1 });
+  });
+  return shapes;
+};
+
+/** Many short rays around the centre. */
+const sunburst: Look = (b) => {
+  const count = 28;
+  return Array.from({ length: count }, (_, i): Shape => {
+    const deg = (i * 360) / count;
+    const [x1, y1] = at(7.5, deg);
+    const [x2, y2] = at(7.5 + 1.2 + interpLevel(b, deg) * 5.2, deg);
+    return { kind: 'line', x1, y1, x2, y2, width: 1.5, alpha: 1 };
+  });
+};
+
+/** Nine arcs of a ring that thicken and brighten with the sound, like the disc's progress ring. */
+const segments: Look = (b) => {
+  const bands = [0, 1, 2, 3, 4, 4, 3, 2, 1];
+  return bands.map((band, i): Shape => {
+    const centre = i * 40;
+    const level = clamp01(b[band] ?? 0);
+    return {
+      kind: 'arc',
+      r: 11.5,
+      from: rad(centre - 90 - 13),
+      to: rad(centre - 90 + 13),
+      width: 1.4 + level * 3.4,
+      alpha: 0.45 + level * 0.55,
+    };
+  });
+};
+
+/** One ring that swells with the bass, a faint echo that follows the mids and a dot for the highs. */
+const breathing: Look = (b) => {
+  const bass = clamp01(b[0] ?? 0);
+  const mid = (clamp01(b[1] ?? 0) + clamp01(b[2] ?? 0)) / 2;
+  const high = (clamp01(b[3] ?? 0) + clamp01(b[4] ?? 0)) / 2;
+  return [
+    { kind: 'ring', r: 13 + mid * 1.2, width: 1, alpha: 0.25 + mid * 0.3 },
+    { kind: 'ring', r: 8.5 + bass * 3.2, width: 1.8 + bass * 1.6, alpha: 1 },
+    { kind: 'disc', x: C, y: C, r: 1.6 + high * 2.2, alpha: 0.5 + high * 0.5 },
+  ];
+};
+
+/** A soft closed shape that morphs with the music. */
+const blob: Look = (b, t) => {
+  const count = 72;
+  const points = Array.from({ length: count }, (_, i): [number, number] => {
+    const deg = (i * 360) / count;
+    return at(6.5 + interpLevel(b, deg) * 7 + 0.5 * Math.sin(rad(deg) * 3 + t * 2), deg);
+  });
+  return [{ kind: 'blob', points, fillAlpha: 0.3, width: 1.4 }];
+};
+
+/** Sixteen dots that swell and brighten. */
+const dots: Look = (b) =>
+  Array.from({ length: 16 }, (_, i): Shape => {
+    const deg = (i * 360) / 16;
+    const level = interpLevel(b, deg);
+    const [x, y] = at(12, deg);
+    return { kind: 'disc', x, y, r: 0.9 + level * 1.7, alpha: 0.4 + level * 0.6 };
+  });
+
+const LOOKS: Record<VisualizerStyle, Look> = { framed, sunburst, segments, breathing, blob, dots };
+
+/** The shapes for a look at the given band levels. `t` (seconds) only matters to looks with a slow wobble. */
+export function visualizerShapes(style: VisualizerStyle, levels: readonly number[], t = 0): Shape[] {
+  return LOOKS[style](levels, t);
+}
+
+/** How far from the centre a shape reaches, including its stroke, to check that a look stays inside the square. */
+export function shapeReach(shape: Shape): number {
+  switch (shape.kind) {
+    case 'line':
+      return Math.max(
+        Math.hypot(shape.x1 - C, shape.y1 - C),
+        Math.hypot(shape.x2 - C, shape.y2 - C),
+      ) + shape.width / 2;
+    case 'arc':
+    case 'ring':
+      return shape.r + shape.width / 2;
+    case 'disc':
+      return Math.hypot(shape.x - C, shape.y - C) + shape.r;
+    case 'blob':
+      return Math.max(...shape.points.map(([x, y]) => Math.hypot(x - C, y - C))) + shape.width / 2;
+  }
+}
+
+/** The part of the 2D canvas API the painter uses, so tests can pass a recording stand-in. */
+export type PaintContext = Pick<
+  CanvasRenderingContext2D,
+  | 'clearRect'
+  | 'beginPath'
+  | 'moveTo'
+  | 'lineTo'
+  | 'arc'
+  | 'closePath'
+  | 'stroke'
+  | 'fill'
+  | 'lineWidth'
+  | 'lineCap'
+  | 'lineJoin'
+  | 'strokeStyle'
+  | 'fillStyle'
+  | 'globalAlpha'
+>;
+
+/** Paints `shapes` in `color`, after clearing the 30x30 square. */
+export function paintShapes(ctx: PaintContext, shapes: readonly Shape[], color: string): void {
+  ctx.clearRect(0, 0, VISUALIZER_SIZE, VISUALIZER_SIZE);
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  for (const shape of shapes) {
+    ctx.globalAlpha = shape.kind === 'blob' ? 1 : shape.alpha;
+    ctx.beginPath();
+    switch (shape.kind) {
+      case 'line':
+        ctx.lineWidth = shape.width;
+        ctx.moveTo(shape.x1, shape.y1);
+        ctx.lineTo(shape.x2, shape.y2);
+        ctx.stroke();
+        break;
+      case 'arc':
+        ctx.lineWidth = shape.width;
+        ctx.arc(C, C, shape.r, shape.from, shape.to);
+        ctx.stroke();
+        break;
+      case 'ring':
+        ctx.lineWidth = shape.width;
+        ctx.arc(C, C, shape.r, 0, Math.PI * 2);
+        ctx.stroke();
+        break;
+      case 'disc':
+        ctx.arc(shape.x, shape.y, shape.r, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      case 'blob':
+        shape.points.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+        ctx.closePath();
+        ctx.globalAlpha = shape.fillAlpha;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.lineWidth = shape.width;
+        ctx.stroke();
+        break;
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+/** Draws one frame of a look. */
+export function drawVisualizer(
+  ctx: PaintContext,
+  style: VisualizerStyle,
+  levels: readonly number[],
+  t: number,
+  color: string,
+): void {
+  paintShapes(ctx, visualizerShapes(style, levels, t), color);
+}
+
+/**
+ * Moves displayed levels toward their targets: quickly up, a little slower down, independent of the frame rate
+ * (`dtSeconds` is the time since the last step). The host already smooths the levels it sends, so this only has to
+ * fill in between its frames (about 30 a second); more smoothing here would make the look lag the music.
+ * Always returns levels in 0..1.
+ */
+export function smoothLevels(
+  shown: readonly number[],
+  target: readonly number[],
+  dtSeconds: number,
+  attackSeconds = 0.02,
+  releaseSeconds = 0.07,
+): number[] {
+  const dt = Math.max(0, Number.isFinite(dtSeconds) ? dtSeconds : 0);
+  return target.map((goal, i) => {
+    const from = clamp01(shown[i] ?? 0);
+    const to = clamp01(goal);
+    const tau = to > from ? attackSeconds : releaseSeconds;
+    return clamp01(from + (to - from) * (1 - Math.exp(-dt / tau)));
+  });
+}
+
+/** Made-up but music-like levels for when no real audio is available (and for the picker's previews). */
+export function simLevels(t: number): number[] {
+  const beat = Math.max(0, Math.sin(t * 6.2)) ** 3;
+  const raw = [
+    0.35 + 0.55 * beat,
+    0.4 + 0.3 * Math.sin(t * 3.1) + 0.2 * beat,
+    0.35 + 0.3 * Math.sin(t * 4.3 + 1),
+    0.3 + 0.3 * Math.sin(t * 5.7 + 2),
+    0.25 + 0.3 * Math.sin(t * 7.9 + 3),
+  ];
+  return raw.map((level, i) => clamp01(level + 0.1 * Math.sin(t * 23 + i * 2.1)));
+}
+
+/** A steady mid-level frame, for reduced motion. */
+export const STILL_LEVELS: readonly number[] = [0.5, 0.5, 0.5, 0.5, 0.5];
+
+/** Resting levels: paused, idle, or nothing heard yet. */
+export const FLAT_LEVELS: readonly number[] = [0, 0, 0, 0, 0];
+
+/**
+ * A canvas for one look: sized for the screen's pixel density and drawn in the 30x30 space whatever its CSS size.
+ * Call `draw` for each frame.
+ */
+export function createVisualizerCanvas(cssSize: number = VISUALIZER_SIZE): {
+  canvas: HTMLCanvasElement;
+  draw(style: VisualizerStyle, levels: readonly number[], t: number, color: string): void;
+} {
+  const canvas = document.createElement('canvas');
+  canvas.style.width = `${cssSize}px`;
+  canvas.style.height = `${cssSize}px`;
+  canvas.setAttribute('aria-hidden', 'true');
+  let ratio = 0;
+  return {
+    canvas,
+    draw(style, levels, t, color) {
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      const dpr = window.devicePixelRatio || 1;
+      if (dpr !== ratio) {
+        ratio = dpr;
+        canvas.width = Math.round(cssSize * dpr);
+        canvas.height = Math.round(cssSize * dpr);
+      }
+      const scale = (cssSize * dpr) / VISUALIZER_SIZE;
+      ctx.setTransform(scale, 0, 0, scale, 0, 0);
+      drawVisualizer(ctx, style, levels, t, color);
+    },
+  };
+}

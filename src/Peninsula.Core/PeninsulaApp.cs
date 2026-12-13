@@ -4,6 +4,7 @@ using Peninsula.Core.Audio;
 using Peninsula.Core.Bridge;
 using Peninsula.Core.Media;
 using Peninsula.Core.Platform;
+using Peninsula.Core.Pomodoro;
 using Peninsula.Core.Settings;
 using Peninsula.Core.Widgets;
 
@@ -17,20 +18,35 @@ public sealed class PeninsulaApp
 {
     /// <param name="media">The platform's media session service; omitted means nothing is ever playing.</param>
     /// <param name="spectrum">The platform's audio spectrum source; omitted means the bars use a plain animation.</param>
+    /// <param name="alertSound">Plays the Pomodoro chime; omitted means the timer is silent.</param>
+    /// <param name="timeProvider">The clock the Pomodoro timer uses; tests pass a manual one.</param>
     public PeninsulaApp(
         ISettingsStore settingsStore,
         IAutostartService autostart,
         IMediaSessionService? media = null,
-        ISpectrumSource? spectrum = null)
+        ISpectrumSource? spectrum = null,
+        IAlertSound? alertSound = null,
+        TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(settingsStore);
         ArgumentNullException.ThrowIfNull(autostart);
 
         Media = media ?? new NullMediaSessionService();
         Spectrum = new SpectrumController(spectrum ?? new NullSpectrumSource());
+        Pomodoro = new PomodoroTimer(timeProvider);
+        var alert = alertSound ?? new NullAlertSound();
+        Pomodoro.Completed += (_, completed) =>
+        {
+            if (Pomodoro.State.Settings.Sound)
+            {
+                alert.Play(completed.Finished == PomodoroPhase.Focus ? AlertKind.FocusEnded : AlertKind.BreakEnded);
+            }
+        };
+
         Router = new BridgeRouter();
         MediaBridge.Register(Router, Media);
         SpectrumBridge.Register(Router, Spectrum, settingsStore);
+        PomodoroBridge.Register(Router, Pomodoro, settingsStore);
 
         Router.Register("app.getInfo", _ => new
         {
@@ -72,4 +88,11 @@ public sealed class PeninsulaApp
     /// and <see cref="SpectrumController.AvailabilityChanged"/> events to the UI, and reports window visibility.
     /// </summary>
     public SpectrumController Spectrum { get; }
+
+    /// <summary>
+    /// The Pomodoro clock. The host forwards its <see cref="PomodoroTimer.Changed"/> and
+    /// <see cref="PomodoroTimer.Completed"/> events to the UI; the chime is played here, so it sounds even when
+    /// the island is hidden.
+    /// </summary>
+    public PomodoroTimer Pomodoro { get; }
 }

@@ -1,38 +1,14 @@
 import type { Bridge } from '../bridge';
 
-/** Bars in the equalizer; the host sends this many bands (bass first). */
+/** Bands the host sends (bass first). */
 export const BAR_COUNT = 5;
-
-/**
- * Which band each bar shows, left to right. Bass is in the middle and the higher bands step outward, so the row
- * looks like a balanced little mountain instead of leaning left (music is bass-heavy).
- */
-export const BAR_ORDER: readonly number[] = [3, 1, 0, 2, 4];
-
-/** The bands arranged for display (see BAR_ORDER). Missing bands read as zero. */
-export function orderBands(bands: readonly number[]): number[] {
-  return BAR_ORDER.map((band) => bands[band] ?? 0);
-}
-
-/**
- * A CSS length rounded to a whole number of device pixels (at least one). Bars and gaps sized this way land on
- * exact pixels at any display scaling (100%, 125%, 150%...), so the spacing between bars is identical; with
- * fractional pixel sizes Windows rounds some gaps wider than others.
- */
-export function snapToDevicePixels(cssPixels: number, devicePixelRatio: number): number {
-  const ratio = devicePixelRatio > 0 && Number.isFinite(devicePixelRatio) ? devicePixelRatio : 1;
-  return Math.max(1, Math.round(cssPixels * ratio)) / ratio;
-}
-
-/** Shortest a bar ever gets, as a fraction of its full height, so silence still reads as a baseline. */
-const MIN_BAR = 0.14;
 
 export interface SpectrumSnapshot {
   /** Band levels 0..1, bass first. */
   bands: readonly number[];
   /**
-   * Can real audio drive the bars? `null` until the host has answered; `false` when the visualizer is off,
-   * unsupported or failed (the view then animates the bars on its own).
+   * Can real audio drive the visualizer? `null` until the host has answered; `false` when it is off,
+   * unsupported or failed (the view then animates on its own).
    */
   available: boolean | null;
 }
@@ -46,16 +22,10 @@ export function sanitizeBands(value: unknown, count: number = BAR_COUNT): number
   });
 }
 
-/** The `scaleY` for a bar at `level` (0..1): never below the baseline, full height at 1. */
-export function barScale(level: number): number {
-  const clamped = Math.min(1, Math.max(0, Number.isFinite(level) ? level : 0));
-  return MIN_BAR + (1 - MIN_BAR) * clamped;
-}
-
 export type SpectrumListener = (snapshot: SpectrumSnapshot) => void;
 
 /**
- * The live audio spectrum for the equalizer bars. Listening is reference counted: the host only captures
+ * The live audio spectrum for the visualizer. Listening is reference counted: the host only captures
  * audio between the first `acquire` and the last release, so a pill that is paused, hidden or expanded costs
  * nothing.
  */

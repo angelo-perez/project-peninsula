@@ -1,4 +1,5 @@
 using Peninsula.Core.Input;
+using Peninsula.Core.Pomodoro;
 using Peninsula.Core.Widgets;
 
 namespace Peninsula.Core.Settings;
@@ -6,8 +7,24 @@ namespace Peninsula.Core.Settings;
 /// <summary>User preferences, stored locally as JSON. Nothing here ever leaves the machine.</summary>
 public sealed record AppSettings
 {
+    /// <summary>
+    /// The version of the settings layout. Version 2 added the Pomodoro widget. A file without a version
+    /// (written before this existed) counts as version 1; see <see cref="MigratedFrom"/>.
+    /// </summary>
+    public const int CurrentVersion = 2;
+
+    public int SettingsVersion { get; init; } = CurrentVersion;
+
     /// <summary>Ordered list of enabled widget ids. Disabled widgets are simply absent.</summary>
     public IReadOnlyList<string> EnabledWidgets { get; init; } = WidgetCatalog.DefaultOrder;
+
+    /// <summary>
+    /// Widgets allowed to take over the compact pill while they have something to show (a playing track, a running
+    /// timer). With two of them active the pill splits in two; with none the clock shows.
+    /// </summary>
+    public IReadOnlyList<string> CompactWidgets { get; init; } = ["nowplaying", "pomodoro"];
+
+    public PomodoroSettings Pomodoro { get; init; } = new();
 
     public bool StartWithWindows { get; init; }
 
@@ -20,6 +37,15 @@ public sealed record AppSettings
     /// </summary>
     public bool AudioVisualizer { get; init; } = true;
 
+    /// <summary>
+    /// How strongly the visualizer reacts to the audio, <see cref="VisualizerSensitivity.Min"/> to
+    /// <see cref="VisualizerSensitivity.Max"/> (1 is the default). Read when the player pill starts listening.
+    /// </summary>
+    public double VisualizerSensitivity { get; init; } = Settings.VisualizerSensitivity.Default; // `Settings.` because the property has the type's name
+
+    /// <summary>Which look the visualizer has (see <see cref="VisualizerStyles"/>); unknown values fall back to the default.</summary>
+    public string VisualizerStyle { get; init; } = VisualizerStyles.Default;
+
     /// <summary>Global shortcut that hides and shows the island, for example <c>Win+Alt+P</c>.</summary>
     public string ToggleHotkey { get; init; } = HotkeyBinding.Default.ToString();
 
@@ -29,9 +55,32 @@ public sealed record AppSettings
     /// </summary>
     public AppSettings Normalized() => this with
     {
-        EnabledWidgets = [.. EnabledWidgets.Where(WidgetCatalog.IsKnown).Distinct(StringComparer.Ordinal)],
+        EnabledWidgets = [.. (EnabledWidgets ?? []).Where(WidgetCatalog.IsKnown).Distinct(StringComparer.Ordinal)],
+        CompactWidgets = [.. (CompactWidgets ?? []).Where(WidgetCatalog.IsKnown).Distinct(StringComparer.Ordinal)],
+        Pomodoro = (Pomodoro ?? new PomodoroSettings()).Normalized(),
+        VisualizerStyle = VisualizerStyles.OrDefault(VisualizerStyle),
+        VisualizerSensitivity = Settings.VisualizerSensitivity.Clamp(VisualizerSensitivity),
         ToggleHotkey = HotkeyBinding.TryParse(ToggleHotkey, out var hotkey)
             ? hotkey.ToString()
             : HotkeyBinding.Default.ToString(),
     };
+
+    /// <summary>
+    /// Brings settings read from an older file up to date: widgets introduced after <paramref name="fromVersion"/>
+    /// are added to the end of <see cref="EnabledWidgets"/> once, so an existing install finds them. A widget the
+    /// user removes afterwards stays removed, because the version is now current.
+    /// </summary>
+    public AppSettings MigratedFrom(int fromVersion)
+    {
+        if (fromVersion >= CurrentVersion)
+        {
+            return this;
+        }
+
+        var enabled = EnabledWidgets ?? [];
+        var added = WidgetCatalog.All
+            .Where(w => w.DefaultEnabled && w.Since > fromVersion && !enabled.Contains(w.Id, StringComparer.Ordinal))
+            .Select(w => w.Id);
+        return this with { EnabledWidgets = [.. enabled, .. added], SettingsVersion = CurrentVersion };
+    }
 }

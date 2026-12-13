@@ -40,6 +40,7 @@ public sealed class WindowsSpectrumSource : ISpectrumSource, IMMNotificationClie
     private SpectrumAnalyzer? _analyzer;
     private BandSmoother? _smoother;
     private BandAutoGain? _gain;
+    private double _contrast = 2;
     private int _channels = 1;
     private bool _isFloat = true;
     private int _writeIndex;
@@ -79,6 +80,18 @@ public sealed class WindowsSpectrumSource : ISpectrumSource, IMMNotificationClie
             _lastTickTimestamp = Stopwatch.GetTimestamp();
             _quietTicks = 0;
             _timer = new Timer(_ => Tick(), null, FrameIntervalMs, FrameIntervalMs);
+        }
+    }
+
+    /// <summary>Applies at once when running, and to the next capture otherwise.</summary>
+    public void SetContrast(double contrast)
+    {
+        contrast = Math.Max(1, contrast);
+        Volatile.Write(ref _contrast, contrast);
+        var gain = _gain;
+        if (gain is not null)
+        {
+            gain.Contrast = contrast;
         }
     }
 
@@ -138,7 +151,7 @@ public sealed class WindowsSpectrumSource : ISpectrumSource, IMMNotificationClie
             _channels = Math.Max(1, format.Channels);
             _analyzer = new SpectrumAnalyzer(format.SampleRate, Bands, WindowSamples);
             _smoother = new BandSmoother(Bands);
-            _gain = new BandAutoGain(Bands);
+            _gain = new BandAutoGain(Bands, contrast: Volatile.Read(ref _contrast));
             lock (_ringLock)
             {
                 Array.Clear(_ring);

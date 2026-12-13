@@ -204,9 +204,13 @@ public class SpectrumControllerTests
 
         public event EventHandler? Failed;
 
+        public double? Contrast { get; private set; }
+
         public void StartCapture() => Starts++;
 
         public void StopCapture() => Stops++;
+
+        public void SetContrast(double contrast) => Contrast = contrast;
 
         public void Dispose()
         {
@@ -215,6 +219,21 @@ public class SpectrumControllerTests
         public void RaiseFrame(float[] bands) => Frame?.Invoke(this, bands);
 
         public void RaiseFailed() => Failed?.Invoke(this, EventArgs.Empty);
+    }
+
+    [Theory]
+    [InlineData(1.0, 2.0)]
+    [InlineData(0.5, 1.0)]
+    [InlineData(2.0, 4.0)]
+    [InlineData(50.0, 4.0)]
+    public void Sensitivity_reaches_the_source_as_a_contrast(double sensitivity, double expected)
+    {
+        var source = new FakeSource();
+        using var controller = new SpectrumController(source);
+
+        controller.SetSensitivity(sensitivity);
+
+        Assert.Equal(expected, source.Contrast);
     }
 
     [Fact]
@@ -372,6 +391,8 @@ public class SpectrumBridgeTests
 
         public bool Running { get; private set; }
 
+        public double? Contrast { get; private set; }
+
 #pragma warning disable CS0067 // Part of the interface; these tests do not raise them.
         public event EventHandler<float[]>? Frame;
 
@@ -381,6 +402,8 @@ public class SpectrumBridgeTests
         public void StartCapture() => Running = true;
 
         public void StopCapture() => Running = false;
+
+        public void SetContrast(double contrast) => Contrast = contrast;
 
         public void Dispose()
         {
@@ -431,6 +454,17 @@ public class SpectrumBridgeTests
 
         Assert.False(response.Payload!.Value.GetProperty("available").GetBoolean());
         Assert.False(source.Running);
+    }
+
+    [Fact]
+    public async Task The_saved_sensitivity_is_applied_when_the_ui_starts_asking()
+    {
+        var source = new FakeSource();
+        var app = new PeninsulaApp(new MemoryStore(new AppSettings { VisualizerSensitivity = 1.5 }), new FakeAutostart(), spectrum: source);
+
+        await Call(app, """{"active":true}""");
+
+        Assert.Equal(3.0, source.Contrast);
     }
 
     [Fact]
@@ -520,7 +554,43 @@ public class BandAutoGainTests
 
         var quiet = Apply(gain, 0.45f, 0.03);
 
-        Assert.Equal(0.5f, quiet, precision: 2);
+        Assert.Equal(0.25f, quiet, precision: 2); // half of the peak, squared by the contrast curve
+    }
+
+    [Fact]
+    public void Contrast_lets_the_beat_stand_out_from_the_body_of_the_music()
+    {
+        var flat = new BandAutoGain(2, contrast: 1);
+        var punchy = new BandAutoGain(2);
+        Apply(flat, 0.9f, 0.03);
+        Apply(punchy, 0.9f, 0.03);
+
+        var swingFlat = 1f - Apply(flat, 0.6f, 0.03);
+        var swingPunchy = 1f - Apply(punchy, 0.6f, 0.03);
+
+        Assert.True(swingPunchy > swingFlat + 0.2f, $"flat {swingFlat}, punchy {swingPunchy}");
+        Assert.Equal(1f, Apply(punchy, 0.9f, 0.03), precision: 3); // the peaks themselves still reach the top
+    }
+
+    [Fact]
+    public void Rejects_a_contrast_below_one()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new BandAutoGain(2, contrast: 0.5));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new BandAutoGain(2) { Contrast = 0.5 });
+    }
+
+    [Fact]
+    public void The_contrast_can_change_while_running()
+    {
+        var gain = new BandAutoGain(2);
+        Apply(gain, 0.9f, 0.03);
+        var before = Apply(gain, 0.45f, 0.03);
+
+        gain.Contrast = 4;
+        var after = Apply(gain, 0.45f, 0.03);
+
+        Assert.True(after < before, $"before {before}, after {after}");
+        Assert.Equal(4, gain.Contrast);
     }
 
     [Fact]
@@ -540,7 +610,7 @@ public class BandAutoGainTests
         var gain = new BandAutoGain(2);
 
         Assert.Equal(0f, Apply(gain, 0f, 0.03));
-        Assert.Equal(0.05f / 0.3f, Apply(gain, 0.05f, 0.03), precision: 3); // lifted at most 1 / minimumReference
+        Assert.True(Apply(gain, 0.05f, 0.03) < 0.05f / 0.3f); // lifted by at most 1 / minimumReference, and then the contrast curve pulls it down
     }
 
     [Fact]

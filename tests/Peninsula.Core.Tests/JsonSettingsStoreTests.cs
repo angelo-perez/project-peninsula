@@ -60,7 +60,113 @@ public sealed class JsonSettingsStoreTests : IDisposable
 
         var settings = await store.LoadAsync();
 
+        Assert.Equal(["clock", "pomodoro"], settings.EnabledWidgets); // a file with no version also gets the newer widgets
+    }
+
+    [Fact]
+    public async Task Unknown_and_duplicate_widgets_are_dropped_from_a_current_file()
+    {
+        Directory.CreateDirectory(_directory);
+        await File.WriteAllTextAsync(FilePath, $$"""{"settingsVersion":{{AppSettings.CurrentVersion}},"enabledWidgets":["clock","ghost","clock"]}""");
+        using var store = new JsonSettingsStore(FilePath);
+
+        var settings = await store.LoadAsync();
+
         Assert.Equal(["clock"], settings.EnabledWidgets);
+    }
+
+    [Fact]
+    public async Task An_old_file_gets_new_widgets_added_once_and_then_respects_removals()
+    {
+        Directory.CreateDirectory(_directory);
+        await File.WriteAllTextAsync(FilePath, """{"enabledWidgets":["clock","nowplaying"]}""");
+        using var store = new JsonSettingsStore(FilePath);
+
+        var migrated = await store.LoadAsync();
+        Assert.Equal(["clock", "nowplaying", "pomodoro"], migrated.EnabledWidgets);
+        Assert.Equal(AppSettings.CurrentVersion, migrated.SettingsVersion);
+
+        // The user removes the timer; saved settings carry the current version, so it is not added back.
+        await store.SaveAsync(migrated with { EnabledWidgets = ["clock", "nowplaying"] });
+        var reloaded = await store.LoadAsync();
+        Assert.Equal(["clock", "nowplaying"], reloaded.EnabledWidgets);
+    }
+
+    [Fact]
+    public async Task Pomodoro_and_compact_widget_settings_round_trip_and_are_repaired()
+    {
+        using var store = new JsonSettingsStore(FilePath);
+        var defaults = await store.LoadAsync();
+        Assert.Equal(25, defaults.Pomodoro.WorkMinutes);
+        Assert.Equal(5, defaults.Pomodoro.BreakMinutes);
+        Assert.False(defaults.Pomodoro.AutoStartNext);
+        Assert.True(defaults.Pomodoro.Sound);
+        Assert.Equal(["nowplaying", "pomodoro"], defaults.CompactWidgets);
+
+        await store.SaveAsync(new AppSettings
+        {
+            Pomodoro = new Peninsula.Core.Pomodoro.PomodoroSettings { WorkMinutes = 50, BreakMinutes = 10, AutoStartNext = true, Sound = false },
+            CompactWidgets = ["pomodoro"],
+        });
+        var loaded = await store.LoadAsync();
+        Assert.Equal(50, loaded.Pomodoro.WorkMinutes);
+        Assert.Equal(10, loaded.Pomodoro.BreakMinutes);
+        Assert.True(loaded.Pomodoro.AutoStartNext);
+        Assert.False(loaded.Pomodoro.Sound);
+        Assert.Equal(["pomodoro"], loaded.CompactWidgets);
+
+        await File.WriteAllTextAsync(
+            FilePath,
+            $$"""{"settingsVersion":{{AppSettings.CurrentVersion}},"pomodoro":{"workMinutes":9999,"breakMinutes":-3},"compactWidgets":["ghost","pomodoro","pomodoro"]}""");
+        var repaired = await store.LoadAsync();
+        Assert.Equal(180, repaired.Pomodoro.WorkMinutes);
+        Assert.Equal(1, repaired.Pomodoro.BreakMinutes);
+        Assert.Equal(["pomodoro"], repaired.CompactWidgets);
+    }
+
+    [Fact]
+    public async Task Visualizer_style_defaults_to_framed_round_trips_and_repairs_unknown_values()
+    {
+        using var store = new JsonSettingsStore(FilePath);
+        Assert.Equal("framed", (await store.LoadAsync()).VisualizerStyle);
+
+        foreach (var style in VisualizerStyles.All)
+        {
+            await store.SaveAsync(new AppSettings { VisualizerStyle = style });
+            Assert.Equal(style, (await store.LoadAsync()).VisualizerStyle);
+        }
+
+        await File.WriteAllTextAsync(FilePath, """{"visualizerStyle":"disco"}""");
+        Assert.Equal("framed", (await store.LoadAsync()).VisualizerStyle);
+
+        await File.WriteAllTextAsync(FilePath, """{"visualizerStyle":null}""");
+        Assert.Equal("framed", (await store.LoadAsync()).VisualizerStyle);
+    }
+
+    [Fact]
+    public async Task Visualizer_sensitivity_defaults_to_one_round_trips_and_is_limited()
+    {
+        using var store = new JsonSettingsStore(FilePath);
+        Assert.Equal(1.0, (await store.LoadAsync()).VisualizerSensitivity);
+
+        await store.SaveAsync(new AppSettings { VisualizerSensitivity = 1.4 });
+        Assert.Equal(1.4, (await store.LoadAsync()).VisualizerSensitivity);
+
+        await File.WriteAllTextAsync(FilePath, """{"visualizerSensitivity":99}""");
+        Assert.Equal(2.0, (await store.LoadAsync()).VisualizerSensitivity);
+
+        await File.WriteAllTextAsync(FilePath, """{"visualizerSensitivity":-3}""");
+        Assert.Equal(0.5, (await store.LoadAsync()).VisualizerSensitivity);
+    }
+
+    [Fact]
+    public void Sensitivity_maps_to_a_contrast_and_ignores_non_numbers()
+    {
+        Assert.Equal(2.0, VisualizerSensitivity.ContrastFor(1));
+        Assert.Equal(1.0, VisualizerSensitivity.ContrastFor(0.5));
+        Assert.Equal(4.0, VisualizerSensitivity.ContrastFor(2));
+        Assert.Equal(VisualizerSensitivity.Default, VisualizerSensitivity.Clamp(double.NaN));
+        Assert.Equal(VisualizerSensitivity.Default, VisualizerSensitivity.Clamp(double.PositiveInfinity));
     }
 
     [Fact]

@@ -18,8 +18,8 @@ public static class SpectrumBridge
     /// <summary>
     /// Registers <c>media.setSpectrum { active }</c>. It answers <c>{ available }</c>: false means the UI should
     /// animate the bars on its own (the visualizer is off, unsupported, or capture failed). The
-    /// <c>audioVisualizer</c> setting is read each time the UI starts asking, so a settings change takes effect
-    /// the next time the pill needs the bars.
+    /// <c>audioVisualizer</c> and <c>visualizerSensitivity</c> settings are read each time the UI starts asking, so a
+    /// settings change takes effect the next time the pill needs the bars.
     /// </summary>
     public static void Register(BridgeRouter router, SpectrumController controller, ISettingsStore settings)
     {
@@ -33,6 +33,7 @@ public static class SpectrumBridge
             if (active)
             {
                 var current = await settings.LoadAsync(ct).ConfigureAwait(false);
+                controller.SetSensitivity(current.VisualizerSensitivity);
                 controller.SetEnabled(current.AudioVisualizer);
             }
 

@@ -42,7 +42,7 @@ public partial class App : Application
 
         _media = new WindowsMediaSessionService();
         _spectrum = new WindowsSpectrumSource();
-        var core = new PeninsulaApp(_settings, new WindowsAutostartService(), _media, _spectrum);
+        var core = new PeninsulaApp(_settings, new WindowsAutostartService(), _media, _spectrum, new WindowsAlertSound());
         _core = core;
         _window = new MainWindow(core, _fullscreen);
         _window.Show();
@@ -63,6 +63,7 @@ public partial class App : Application
         _hotkey?.Dispose();
         _mouse?.Dispose();
         _core?.Spectrum.Dispose();
+        _core?.Pomodoro.Dispose();
         _spectrum?.Dispose();
         _media?.Dispose();
         _tray?.Dispose();

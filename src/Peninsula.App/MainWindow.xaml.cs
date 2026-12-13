@@ -9,6 +9,7 @@ using Peninsula.Core.Bridge;
 using Peninsula.Core.Input;
 using Peninsula.Core.Media;
 using Peninsula.Core.Platform;
+using Peninsula.Core.Pomodoro;
 
 namespace Peninsula.App;
 
@@ -46,14 +47,25 @@ public partial class MainWindow : Window
         _core.Media.Changed += OnMediaChanged;
         _core.Spectrum.Frame += OnSpectrumFrame;
         _core.Spectrum.AvailabilityChanged += OnSpectrumAvailabilityChanged;
+        _core.Pomodoro.Changed += OnPomodoroChanged;
+        _core.Pomodoro.Completed += OnPomodoroCompleted;
         Closed += (_, _) =>
         {
             _fullscreen.FullscreenChanged -= OnFullscreenChanged;
             _core.Media.Changed -= OnMediaChanged;
             _core.Spectrum.Frame -= OnSpectrumFrame;
             _core.Spectrum.AvailabilityChanged -= OnSpectrumAvailabilityChanged;
+            _core.Pomodoro.Changed -= OnPomodoroChanged;
+            _core.Pomodoro.Completed -= OnPomodoroCompleted;
         };
     }
+
+    /// <summary>Raised on whichever thread changed the timer (a bridge request or the timer thread); posting needs the UI thread.</summary>
+    private void OnPomodoroChanged(object? sender, PomodoroState state) =>
+        Dispatcher.InvokeAsync(() => WebView.CoreWebView2?.PostWebMessageAsJson(PomodoroBridge.CreateChangedEvent(state)));
+
+    private void OnPomodoroCompleted(object? sender, PomodoroCompleted completed) =>
+        Dispatcher.InvokeAsync(() => WebView.CoreWebView2?.PostWebMessageAsJson(PomodoroBridge.CreateCompletedEvent(completed)));
 
     /// <summary>Raised on a thread-pool thread by the media service; the web message must go out on the UI thread.</summary>
     private void OnMediaChanged(object? sender, MediaState? state) =>

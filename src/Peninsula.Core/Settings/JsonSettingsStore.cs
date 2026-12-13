@@ -23,10 +23,15 @@ public sealed class JsonSettingsStore(string filePath) : ISettingsStore, IDispos
             }
 
             await using var stream = File.OpenRead(filePath);
-            var loaded = await JsonSerializer
-                .DeserializeAsync<AppSettings>(stream, BridgeJson.Options, cancellationToken)
+            using var document = await JsonDocument
+                .ParseAsync(stream, cancellationToken: cancellationToken)
                 .ConfigureAwait(false);
-            return (loaded ?? new AppSettings()).Normalized();
+            var root = document.RootElement;
+            var loaded = root.Deserialize<AppSettings>(BridgeJson.Options) ?? new AppSettings();
+
+            // A file with no version predates versioning: it is version 1, and may need newer widgets added.
+            var versioned = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("settingsVersion", out _);
+            return (versioned ? loaded : loaded.MigratedFrom(1)).Normalized();
         }
         catch (JsonException)
         {

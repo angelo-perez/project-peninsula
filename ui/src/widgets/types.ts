@@ -17,17 +17,31 @@ export interface WidgetContext {
 /** Returned by render functions; call it to stop timers and remove listeners. */
 export type Disposer = () => void;
 
+/** How a widget tells the island it has (or no longer has) something for the compact pill. */
+export type SetCompactActive = (active: boolean, options?: { urgent?: boolean }) => void;
+
 /**
  * Lets a widget take over the compact pill while it has something to show (for example a track that is
  * playing). The clock is the fallback when no widget is active.
  */
 export interface CompactSpec {
+  /** What to call the widget in the pin tooltip: "Show <label> in the compact pill" (for example "music"). */
+  label: string;
   /** Higher wins when several widgets are active. */
   priority: number;
   /** Size of the pill while this widget is shown. Keep in sync with the widget's CSS. */
   size: Size;
-  /** Calls `setActive` whenever the widget starts or stops having something to show. */
-  observe(context: WidgetContext, setActive: (active: boolean) => void): Disposer;
+  /**
+   * Size of the small pill this widget draws next to another widget's pill (see `renderSatellite`). Without it
+   * the widget only ever shows on its own.
+   */
+  satellite?: { size: Size };
+  /**
+   * Calls `setActive` whenever the widget starts or stops having something to show. An `urgent` widget (an alert
+   * the user must notice) takes the main pill even over a higher priority, and even when the user has not pinned
+   * it to the compact pill.
+   */
+  observe(context: WidgetContext, setActive: SetCompactActive): Disposer;
 }
 
 /**
@@ -47,5 +61,7 @@ export interface Widget {
   /** Optional: claim the compact pill while active. Without it the widget only shows when it is first. */
   compact?: CompactSpec;
   renderCompact(root: HTMLElement, context: WidgetContext): Disposer;
+  /** The small pill beside another widget's pill, sized by `compact.satellite`. */
+  renderSatellite?(root: HTMLElement, context: WidgetContext): Disposer;
   renderExpanded(root: HTMLElement, context: WidgetContext): Disposer;
 }
