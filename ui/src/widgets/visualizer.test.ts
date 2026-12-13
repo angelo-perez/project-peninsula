@@ -4,6 +4,7 @@ import {
   drawVisualizer,
   FLAT_LEVELS,
   interpLevel,
+  softLevel,
   isVisualizerStyle,
   paintShapes,
   shapeReach,
@@ -61,6 +62,48 @@ describe('interpLevel', () => {
   });
 });
 
+describe('spacing', () => {
+  it.each(IDS)('%s never lets neighbouring shapes touch, even at full level', (id) => {
+    const shapes = visualizerShapes(id, FULL);
+    const discs = shapes.filter((s): s is Extract<typeof s, { kind: 'disc' }> => s.kind === 'disc');
+    if (id === 'dots') {
+      for (let i = 0; i < discs.length; i++) {
+        const a = discs[i]!;
+        const b = discs[(i + 1) % discs.length]!;
+        expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(a.r + b.r + 1);
+      }
+    }
+    if (id === 'sunburst') {
+      // Where the rays start closest together: the chord between neighbours must exceed the stroke.
+      const lines = shapes.filter((s): s is Extract<typeof s, { kind: 'line' }> => s.kind === 'line');
+      const a = lines[0]!;
+      const b = lines[1]!;
+      expect(Math.hypot(a.x1 - b.x1, a.y1 - b.y1)).toBeGreaterThan(a.width * 1.8);
+    }
+    if (id === 'breathing') {
+      const rings = shapes.filter((s): s is Extract<typeof s, { kind: 'ring' }> => s.kind === 'ring');
+      const [echo, bass] = [rings[0]!, rings[1]!];
+      expect(echo.r - echo.width / 2 - (bass.r + bass.width / 2)).toBeGreaterThan(0.8);
+    }
+  });
+});
+
+describe('softLevel', () => {
+  const bands = [0.9, 0.7, 0.5, 0.3, 0.1];
+
+  it('agrees with interpLevel at the bands and stays between them', () => {
+    for (const deg of [0, 45, 90, 135, 180]) expect(softLevel(bands, deg)).toBeCloseTo(interpLevel(bands, deg), 9);
+    const mid = softLevel(bands, 22.5);
+    expect(mid).toBeLessThan(0.9);
+    expect(mid).toBeGreaterThan(0.7);
+  });
+
+  it('is symmetrical and survives empty input', () => {
+    expect(softLevel(bands, 300)).toBeCloseTo(softLevel(bands, 60), 9);
+    expect(softLevel([], 10)).toBe(0);
+  });
+});
+
 describe('visualizerShapes', () => {
   it.each(IDS)('%s stays inside the square at full level and at silence', (id) => {
     for (const levels of [FULL, FLAT_LEVELS, STILL_LEVELS]) {
@@ -99,21 +142,23 @@ describe('visualizerShapes', () => {
   it('sunburst, segments and dots are symmetrical about the vertical axis', () => {
     const levels = [0.9, 0.6, 0.4, 0.2, 0.1];
     const sunburst = visualizerShapes('sunburst', levels);
-    expect(sunburst).toHaveLength(28);
+    expect(sunburst).toHaveLength(18);
     const reach = (i: number) => {
       const s = sunburst[i] as Extract<(typeof sunburst)[number], { kind: 'line' }>;
       return Math.hypot(s.x2 - VISUALIZER_SIZE / 2, s.y2 - VISUALIZER_SIZE / 2);
     };
-    for (let i = 1; i < 14; i++) expect(reach(i)).toBeCloseTo(reach(28 - i), 9);
+    for (let i = 1; i < 9; i++) expect(reach(i)).toBeCloseTo(reach(18 - i), 9);
 
     const dots = visualizerShapes('dots', levels);
-    expect(dots).toHaveLength(16);
-    for (let i = 1; i < 8; i++) {
+    expect(dots).toHaveLength(12);
+    for (let i = 1; i < 6; i++) {
       const a = dots[i] as Extract<(typeof dots)[number], { kind: 'disc' }>;
-      const b = dots[16 - i] as Extract<(typeof dots)[number], { kind: 'disc' }>;
+      const b = dots[12 - i] as Extract<(typeof dots)[number], { kind: 'disc' }>;
       expect(a.r).toBeCloseTo(b.r, 9);
     }
-    expect(visualizerShapes('segments', levels)).toHaveLength(9);
+    const arcs = visualizerShapes('segments', levels) as Array<Extract<(typeof sunburst)[number], { kind: 'arc' }>>;
+    expect(arcs).toHaveLength(10);
+    for (let i = 1; i < 5; i++) expect(arcs[i]!.width).toBeCloseTo(arcs[10 - i]!.width, 9);
   });
 
   it('breathing ring swells with the bass', () => {

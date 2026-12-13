@@ -27,7 +27,7 @@ Read `docs/ARCHITECTURE.md` (decisions, bridge channels, risks) and `docs/ROADMA
 
 ## Current state
 
-- Everything builds on Windows: `dotnet build` has 0 errors and one warning (CA1001 in `App`), 190 .NET tests and 207 UI tests pass.
+- Everything builds on Windows: `dotnet build` has 0 errors and one warning (CA1001 in `App`), 190 .NET tests and 215 UI tests pass.
 - The island runs: transparent glass pill with the Clock widget. It is click-through; **middle click** on it expands or collapses it, a click elsewhere dismisses it, `Win+Alt+P` (setting `toggleHotkey`) or the tray item hides and shows it. See ARCHITECTURE.md ADR-7.
 - Widgets: Clock and Now Playing (SMTC, ADR-8). While media plays, the compact pill becomes a spinning-disc player and the clock pill returns when idle (ADR-9). Design work without the host: `npm run dev`, then `__peninsulaMock.emit(...)` in the browser console. Settings persist to `%APPDATA%\Peninsula\settings.json`.
 - The player pill's visualizer listens to system audio (WASAPI loopback via NAudio, ADR-10, setting `audioVisualizer`); it only runs while the pill is visible and playing. It is drawn on a canvas in one of six looks (setting `visualizerStyle`, default `framed`; `visualizer.ts`); `visualizerSensitivity` (0.5 to 2, default 1) tunes how hard it reacts (also a slider in the picker), chosen from a strip of previews opened by the waveform button in the expanded player. Settings written from the UI go through `patchSettings` (`settingsWriter.ts`).

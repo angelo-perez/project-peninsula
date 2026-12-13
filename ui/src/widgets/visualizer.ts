@@ -68,70 +68,93 @@ const framed: Look = (b) => {
   const shapes: Shape[] = [{ kind: 'ring', r: 13.6, width: 1, alpha: 0.35 }];
   order.forEach((band, i) => {
     const h = 2.4 + clamp01(b[band] ?? 0) * 13;
-    const x = C - 6.4 + i * 3.2;
+    const x = C - 6.8 + i * 3.4;
     // A line with round caps, so the bar is `h` tall including the caps.
-    shapes.push({ kind: 'line', x1: x, y1: C - h / 2 + 1, x2: x, y2: C + h / 2 - 1, width: 2, alpha: 1 });
+    shapes.push({ kind: 'line', x1: x, y1: C - h / 2 + 0.9, x2: x, y2: C + h / 2 - 0.9, width: 1.8, alpha: 1 });
   });
   return shapes;
 };
 
-/** Many short rays around the centre. */
+/**
+ * Rays around an empty centre. Few and thin enough that neighbours never touch, even at the inner end where they sit
+ * closest (18 rays 1.3 wide on a radius of 7.5 leave 1.3 between them).
+ */
 const sunburst: Look = (b) => {
-  const count = 28;
+  const count = 18;
   return Array.from({ length: count }, (_, i): Shape => {
     const deg = (i * 360) / count;
     const [x1, y1] = at(7.5, deg);
-    const [x2, y2] = at(7.5 + 1.2 + interpLevel(b, deg) * 5.2, deg);
-    return { kind: 'line', x1, y1, x2, y2, width: 1.5, alpha: 1 };
+    const [x2, y2] = at(7.5 + 1.2 + interpLevel(b, deg) * 5.4, deg);
+    return { kind: 'line', x1, y1, x2, y2, width: 1.3, alpha: 1 };
   });
 };
 
-/** Nine arcs of a ring that thicken and brighten with the sound, like the disc's progress ring. */
-const segments: Look = (b) => {
-  const bands = [0, 1, 2, 3, 4, 4, 3, 2, 1];
-  return bands.map((band, i): Shape => {
-    const centre = i * 40;
-    const level = clamp01(b[band] ?? 0);
+/**
+ * Ten short arcs of a ring that swing outward, thicken a little and brighten with the sound. The widest an arc gets
+ * (2.6) still leaves a gap to its neighbour, so the ring never melts into one band.
+ */
+const segments: Look = (b) =>
+  Array.from({ length: 10 }, (_, i): Shape => {
+    const centre = i * 36;
+    const level = interpLevel(b, centre);
     return {
       kind: 'arc',
-      r: 11.5,
-      from: rad(centre - 90 - 13),
-      to: rad(centre - 90 + 13),
-      width: 1.4 + level * 3.4,
-      alpha: 0.45 + level * 0.55,
+      r: 10.8 + level * 1.8,
+      from: rad(centre - 90 - 9),
+      to: rad(centre - 90 + 9),
+      width: 1.2 + level * 1.4,
+      alpha: 0.4 + level * 0.6,
     };
   });
-};
 
-/** One ring that swells with the bass, a faint echo that follows the mids and a dot for the highs. */
+/** One ring that swells with the bass, a faint outer echo that follows the mids and a dot for the highs. */
 const breathing: Look = (b) => {
   const bass = clamp01(b[0] ?? 0);
   const mid = (clamp01(b[1] ?? 0) + clamp01(b[2] ?? 0)) / 2;
   const high = (clamp01(b[3] ?? 0) + clamp01(b[4] ?? 0)) / 2;
   return [
-    { kind: 'ring', r: 13 + mid * 1.2, width: 1, alpha: 0.25 + mid * 0.3 },
-    { kind: 'ring', r: 8.5 + bass * 3.2, width: 1.8 + bass * 1.6, alpha: 1 },
-    { kind: 'disc', x: C, y: C, r: 1.6 + high * 2.2, alpha: 0.5 + high * 0.5 },
+    { kind: 'ring', r: 13.3, width: 0.8, alpha: 0.18 + mid * 0.4 },
+    { kind: 'ring', r: 7.4 + bass * 3.6, width: 1.2 + bass * 0.8, alpha: 1 },
+    { kind: 'disc', x: C, y: C, r: 1.3 + high * 1.7, alpha: 0.5 + high * 0.5 },
   ];
 };
 
-/** A soft closed shape that morphs with the music. */
+/** Like `interpLevel` but eased between bands, so a shape drawn from it has no corners at the bands. */
+export function softLevel(bands: readonly number[], deg: number): number {
+  const last = bands.length - 1;
+  if (last < 0) return 0;
+  const wrapped = ((deg % 360) + 360) % 360;
+  const x = (Math.min(wrapped, 360 - wrapped) / 180) * last;
+  const i = Math.floor(x);
+  const f = x - i;
+  const eased = f * f * (3 - 2 * f);
+  const a = clamp01(bands[i] ?? 0);
+  const c = clamp01(bands[Math.min(i + 1, last)] ?? 0);
+  return a + (c - a) * eased;
+}
+
+/**
+ * A soft closed shape that morphs with the music. Half of each point's reach comes from the overall loudness, so the
+ * shape stays round and breathes rather than lurching to one side, and a slow wobble keeps it alive.
+ */
 const blob: Look = (b, t) => {
   const count = 72;
+  const avg = b.length > 0 ? b.reduce((sum, level) => sum + clamp01(level), 0) / b.length : 0;
   const points = Array.from({ length: count }, (_, i): [number, number] => {
     const deg = (i * 360) / count;
-    return at(6.5 + interpLevel(b, deg) * 7 + 0.5 * Math.sin(rad(deg) * 3 + t * 2), deg);
+    const level = 0.5 * avg + 0.5 * softLevel(b, deg);
+    return at(6.8 + level * 5.6 + 0.35 * Math.sin(rad(deg) * 2 + t * 1.6), deg);
   });
-  return [{ kind: 'blob', points, fillAlpha: 0.3, width: 1.4 }];
+  return [{ kind: 'blob', points, fillAlpha: 0.28, width: 1.2 }];
 };
 
-/** Sixteen dots that swell and brighten. */
+/** Twelve dots that swell and brighten. Even at their biggest (4.4 across) they sit 1.6 apart. */
 const dots: Look = (b) =>
-  Array.from({ length: 16 }, (_, i): Shape => {
-    const deg = (i * 360) / 16;
+  Array.from({ length: 12 }, (_, i): Shape => {
+    const deg = (i * 360) / 12;
     const level = interpLevel(b, deg);
     const [x, y] = at(12, deg);
-    return { kind: 'disc', x, y, r: 0.9 + level * 1.7, alpha: 0.4 + level * 0.6 };
+    return { kind: 'disc', x, y, r: 0.9 + level * 1.3, alpha: 0.4 + level * 0.6 };
   });
 
 const LOOKS: Record<VisualizerStyle, Look> = { framed, sunburst, segments, breathing, blob, dots };
