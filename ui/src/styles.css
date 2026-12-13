@@ -324,11 +324,10 @@ body {
   top: 0;
   left: 68px; /* art (56px) + column gap (12px): covers the title and the controls */
   right: 0;
-  height: 56px;
   z-index: 1;
   display: flex;
+  flex-direction: column;
   gap: 4px;
-  align-items: stretch;
   padding: 5px;
   border-radius: 12px;
   background: #1c1c22; /* solid: the title and controls underneath must not show through */
@@ -337,6 +336,43 @@ body {
 
 .np-viz-panel[hidden] {
   display: none;
+}
+
+.np-viz-tiles {
+  display: flex;
+  gap: 4px;
+  height: 44px;
+}
+
+.np-viz-sens {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px;
+  font-size: 11px;
+  color: var(--island-muted);
+}
+
+.np-viz-sens label {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.np-viz-sens input[type='range'] {
+  flex: 1;
+  min-width: 0;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--accent, #fff);
+  cursor: pointer;
+}
+
+.np-viz-sens-value {
+  width: 22px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .np-viz-tile {

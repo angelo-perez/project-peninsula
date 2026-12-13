@@ -21,7 +21,8 @@ way: clicks pass straight through it to the apps underneath, and everything stay
   that follows the audio. After about two minutes paused it goes back to the clock.
 - **Six visualizer looks.** Framed bars (the default), sunburst, segmented ring, breathing ring, soft blob and
   dot ring. In the expanded panel, the small waveform button at the right of the player opens a strip of
-  live previews; click one and the pill changes at once. The choice is saved (`visualizerStyle`).
+  live previews; click one and the pill changes at once. The same strip has a **Sensitivity** slider. Both are
+  saved (`visualizerStyle`, `visualizerSensitivity`).
 - **Pomodoro timer.** Pick a focus length and a break length (25 and 5 minutes by default), start it from the
   expanded panel, and a ring counts the time down in the compact pill. When a period ends there is a soft
   chime and the pill glows and says "Break time" or "Back to focus"; the next period waits for you to press
@@ -68,7 +69,7 @@ There is no settings screen yet. Settings live in `%APPDATA%\Peninsula\settings.
   "startWithWindows": false,
   "hideOnFullscreen": true,
   "audioVisualizer": true,      // the visualizer follows the audio; false uses a plain animation (see Privacy)
-  "visualizerSensitivity": 1,   // 0.5 to 2: higher reacts harder to beats, lower is calmer and fuller; applies the next time the pill starts listening
+  "visualizerSensitivity": 1,   // 0.5 to 2: higher reacts harder to beats, lower is calmer and fuller (also a slider in the style picker); applies the next time the pill starts listening
   "visualizerStyle": "framed",  // framed, sunburst, segments, breathing, blob or dots (also set from the expanded panel)
   "toggleHotkey": "Win+Alt+P"   // modifiers (Win, Ctrl, Alt, Shift) + a letter, digit, F1-F24 or Space
 }

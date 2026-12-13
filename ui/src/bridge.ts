@@ -242,6 +242,7 @@ export function createMockBridge(): MockBridge {
     hideOnFullscreen: true,
     compactWidgets: ['nowplaying', 'pomodoro'],
     visualizerStyle: 'framed',
+    visualizerSensitivity: 1,
   };
 
   const handlers: Record<string, (payload: unknown) => unknown> = {

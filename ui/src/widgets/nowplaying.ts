@@ -10,7 +10,7 @@ import {
   VISUALIZER_STYLES,
   type VisualizerStyle,
 } from './visualizer';
-import { getVisualizerStyleStore } from './visualizerStyle';
+import { getVisualizerStyleStore, SENSITIVITY } from './visualizerStyle';
 import {
   getMediaStore,
   isCompactActive,
@@ -435,8 +435,9 @@ export const nowPlayingWidget: Widget = {
     vizPanel.hidden = true;
     vizPanel.setAttribute('role', 'group');
     vizPanel.setAttribute('aria-label', 'Visualizer style');
+    const tileRow = div('np-viz-tiles', vizPanel);
     const tiles = VISUALIZER_STYLES.map(({ id, label }) => {
-      const tile = button(label, vizPanel, 'np-viz-tile');
+      const tile = button(label, tileRow, 'np-viz-tile');
       const art = createVisualizerCanvas();
       tile.append(art.canvas);
       tile.addEventListener('click', () => {
@@ -445,12 +446,32 @@ export const nowPlayingWidget: Widget = {
       });
       return { id, tile, art };
     });
+    // Sensitivity: how hard the visualizer reacts to the beat. The host applies it to the real audio the next time
+    // the pill listens; the previews bend their made-up levels the same way, so the slider has a visible effect.
+    const sensitivityRow = div('np-viz-sens', vizPanel);
+    const sensitivityLabel = document.createElement('label');
+    sensitivityLabel.textContent = 'Sensitivity';
+    const slider = document.createElement('input');
+    slider.type = 'range';
+    slider.min = String(SENSITIVITY.min);
+    slider.max = String(SENSITIVITY.max);
+    slider.step = String(SENSITIVITY.step);
+    slider.value = String(styleStore.sensitivity);
+    slider.setAttribute('aria-label', 'Visualizer sensitivity');
+    sensitivityLabel.append(slider);
+    const sensitivityValue = div('np-viz-sens-value', sensitivityRow);
+    sensitivityRow.prepend(sensitivityLabel);
+    slider.addEventListener('input', () => styleStore.setSensitivity(Number(slider.value), false));
+    slider.addEventListener('change', () => styleStore.setSensitivity(Number(slider.value)));
+    let shownSensitivity: number = styleStore.sensitivity;
+
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     let previewFrame: number | undefined;
     let shownStyle: VisualizerStyle = styleStore.style;
 
     const drawPreviews = (now: number): void => {
-      const levels = reducedMotion.matches ? STILL_LEVELS : simLevels(now / 1000);
+      const base = reducedMotion.matches ? STILL_LEVELS : simLevels(now / 1000);
+      const levels = base.map((level) => level ** shownSensitivity);
       const color = latest.accent ?? '#fff';
       for (const { id, art } of tiles) art.draw(id, levels, now / 1000, color);
     };
@@ -486,9 +507,13 @@ export const nowPlayingWidget: Widget = {
       previewFrame ??= requestAnimationFrame(previewLoop);
     }
     vizButton.addEventListener('click', () => (vizPanel.hidden ? openPicker() : closePicker()));
-    const stopWatchingStyle = styleStore.subscribe((style) => {
+    const stopWatchingStyle = styleStore.subscribe((style, sensitivity) => {
       shownStyle = style;
+      shownSensitivity = sensitivity;
+      slider.value = String(sensitivity);
+      sensitivityValue.textContent = sensitivity.toFixed(1);
       markCurrent();
+      if (reducedMotion.matches && !vizPanel.hidden) drawPreviews(performance.now());
     });
 
     const paintProgress = (): void => {

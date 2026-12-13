@@ -190,7 +190,10 @@ disc on the other side of the pill, drawn on a `<canvas>` by `ui/src/widgets/vis
   numbers are single constants, easy to retune by ear. The contrast is the user's `visualizerSensitivity`
   (0.5 to 2, default 1, clamped in `AppSettings.Normalized`), mapped by `VisualizerSensitivity.ContrastFor` to an
   exponent of 1 to 4; `SpectrumBridge` reads it with `audioVisualizer` when the pill starts asking, and
-  `ISpectrumSource.SetContrast` (a default no-op) passes it to the source, where it applies at once.
+  `ISpectrumSource.SetContrast` (a default no-op) passes it to the source, where it applies at once. The page has a
+  slider for it in the style picker (`VisualizerStyleStore.setSensitivity`: applies while dragging, saves on release);
+  capture is not running while the island is expanded, so the previews bend their made-up levels by the same
+  amount and the real audio picks the value up the next time the compact pill listens.
 - **Silence and devices.** WASAPI sends no packets in silence, so a timer, not the packets, drives the output and
   the bars fall to zero. A change of the default output device restarts capture; repeated failures raise
   `Failed`, the controller reports `available: false`, and the UI falls back to a plain CSS animation so

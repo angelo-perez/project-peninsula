@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Bridge } from '../bridge';
-import { getVisualizerStyleStore, VisualizerStyleStore } from './visualizerStyle';
+import { clampSensitivity, getVisualizerStyleStore, VisualizerStyleStore } from './visualizerStyle';
 
 function fakeBridge(initial: Record<string, unknown>) {
   let stored = { ...initial };
@@ -29,7 +29,7 @@ describe('VisualizerStyleStore', () => {
   it('loads the saved style and tells subscribers', async () => {
     const store = new VisualizerStyleStore(fakeBridge({ visualizerStyle: 'blob' }).bridge);
     const seen: string[] = [];
-    store.subscribe((style) => seen.push(style));
+    store.subscribe((style) => seen.push(style)); // listeners also get the sensitivity as a second argument
 
     await vi.waitFor(() => expect(store.style).toBe('blob'));
     expect(seen).toEqual(['framed', 'blob']);
@@ -56,7 +56,7 @@ describe('VisualizerStyleStore', () => {
 
     store.set('sunburst');
     expect(store.style).toBe('sunburst');
-    expect(listener).toHaveBeenLastCalledWith('sunburst');
+    expect(listener).toHaveBeenLastCalledWith('sunburst', 1);
 
     await vi.waitFor(() => expect(updates).toHaveLength(1));
     expect(updates[0]).toEqual({
@@ -76,6 +76,42 @@ describe('VisualizerStyleStore', () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(store.style).toBe('segments');
+  });
+
+  it('limits sensitivity to the allowed range', () => {
+    expect(clampSensitivity(1.26)).toBe(1.3);
+    expect(clampSensitivity(9)).toBe(2);
+    expect(clampSensitivity(-1)).toBe(0.5);
+    expect(clampSensitivity('loud')).toBe(1);
+    expect(clampSensitivity(Number.NaN)).toBe(1);
+  });
+
+  it('loads a saved sensitivity and repairs a bad one', async () => {
+    const good = new VisualizerStyleStore(fakeBridge({ visualizerSensitivity: 1.5 }).bridge);
+    good.subscribe(() => {});
+    await vi.waitFor(() => expect(good.sensitivity).toBe(1.5));
+
+    const bad = new VisualizerStyleStore(fakeBridge({ visualizerSensitivity: 99 }).bridge);
+    bad.subscribe(() => {});
+    await vi.waitFor(() => expect(bad.sensitivity).toBe(2));
+  });
+
+  it('applies a slider drag at once but saves only when asked, leaving other settings alone', async () => {
+    const { bridge, updates } = fakeBridge({ visualizerStyle: 'dots' });
+    const store = new VisualizerStyleStore(bridge);
+    const listener = vi.fn();
+    store.subscribe(listener);
+
+    store.setSensitivity(1.2, false);
+    store.setSensitivity(1.6, false);
+    expect(store.sensitivity).toBe(1.6);
+    expect(listener).toHaveBeenLastCalledWith('framed', 1.6);
+    await Promise.resolve();
+    expect(updates).toHaveLength(0);
+
+    store.setSensitivity(1.6);
+    await vi.waitFor(() => expect(updates).toHaveLength(1));
+    expect(updates[0]).toEqual({ visualizerStyle: 'dots', visualizerSensitivity: 1.6 });
   });
 
   it('survives a failing bridge', async () => {
