@@ -27,7 +27,7 @@ Legend: ✅ done, 🔨 scaffolded, ⬜ not started, 💡 idea to decide on
 | Hide over fullscreen, peek for important items | `IFullscreenMonitor` | 🔨 |
 | Start with Windows | `IAutostartService` | 🔨 |
 | Developer/AI-assistant widget | to design | ⬜ |
-| Settings screen (enable, disable, reorder widgets) | UI | ⬜ |
+| Settings screen (enable, disable, reorder widgets) | UI | 🔨 built as the last page of the island (tray "Settings..." or the gear dot): widgets on/off and order, applied live; awaiting hands-on check. Hotkey recorder (needs keyboard focus in the island), startup/fullscreen/visualizer toggles and timer options ⬜ |
 | Installer and updates (MSIX or similar) | packaging | ⬜ |
 | Performance budget: under 0.1% CPU idle, under 70 MB memory | measurement script in CI or a doc | ⬜ |
 

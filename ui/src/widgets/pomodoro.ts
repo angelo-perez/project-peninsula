@@ -201,7 +201,6 @@ function createStepper(
 
 export const pomodoroWidget: Widget = {
   id: 'pomodoro',
-  expandedOrder: 50, // between the player and the clock footer
 
   /** Runs on its own in the compact pill, or beside the player. It takes the pill while an alert shows. */
   compact: {

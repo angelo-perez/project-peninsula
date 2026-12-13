@@ -43,7 +43,10 @@ public class PeninsulaAppTests
 
         var response = await Call(app, "widgets.list");
 
-        Assert.Equal("clock", response.Payload!.Value[0].GetProperty("id").GetString());
+        var ids = response.Payload!.Value.EnumerateArray().Select(w => w.GetProperty("id").GetString()).ToList();
+        Assert.Equal(["nowplaying", "pomodoro", "clock"], ids);
+        var clock = response.Payload!.Value.EnumerateArray().Single(w => w.GetProperty("id").GetString() == "clock");
+        Assert.True(clock.GetProperty("locked").GetBoolean());
     }
 
     [Fact]
@@ -71,6 +74,19 @@ public class PeninsulaAppTests
         Assert.True(autostart.IsEnabled);
         Assert.Equal(["clock"], store.Current.EnabledWidgets);
         Assert.False(store.Current.HideOnFullscreen);
+    }
+
+    [Fact]
+    public async Task Settings_update_puts_the_locked_clock_back_and_returns_the_normalised_settings()
+    {
+        var store = new MemoryStore();
+        var app = new PeninsulaApp(store, new FakeAutostart());
+
+        var response = await Call(app, "settings.update", """{"enabledWidgets":["pomodoro","ghost"]}""");
+
+        Assert.Equal(["pomodoro", "clock"], store.Current.EnabledWidgets);
+        var returned = response.Payload!.Value.GetProperty("enabledWidgets").EnumerateArray().Select(w => w.GetString()).ToList();
+        Assert.Equal(["pomodoro", "clock"], returned);
     }
 
     [Fact]

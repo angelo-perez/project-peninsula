@@ -8,4 +8,13 @@ namespace Peninsula.Core.Widgets;
 /// The settings version that introduced the widget (see <c>AppSettings.CurrentVersion</c>). A settings file older
 /// than that gets the widget added once, so existing installs discover it.
 /// </param>
-public sealed record WidgetDescriptor(string Id, string DisplayName, bool DefaultEnabled = true, int Since = 1);
+/// <param name="Locked">
+/// The widget cannot be turned off (the clock: it is what the compact pill shows when nothing else is active).
+/// Settings that lack a locked widget get it added back.
+/// </param>
+public sealed record WidgetDescriptor(
+    string Id,
+    string DisplayName,
+    bool DefaultEnabled = true,
+    int Since = 1,
+    bool Locked = false);

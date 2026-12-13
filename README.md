@@ -54,11 +54,14 @@ click would leak its first click to the app underneath. The reasoning is in
 
 ### Settings
 
-There is no settings screen yet. Settings live in `%APPDATA%\Peninsula\settings.json`:
+Open **Settings...** from the tray icon, or scroll the expanded island to its last page (the gear dot). For now it
+chooses which widgets the island shows and in what order (the order is the order of the pages);
+changes apply at once. The clock is always on: it is what the compact pill shows when nothing is playing. Everything
+else is still edited in `%APPDATA%\Peninsula\settings.json`, which holds all the settings:
 
 ```jsonc
 {
-  "enabledWidgets": ["clock", "nowplaying", "pomodoro"],
+  "enabledWidgets": ["nowplaying", "pomodoro", "clock"],  // also set from Settings in the island; the order is the order of the pages
   "compactWidgets": ["nowplaying", "pomodoro"],  // which widgets may take the compact pill (the pins in the expanded panel)
   "pomodoro": {
     "workMinutes": 25,          // 1 to 180
@@ -166,7 +169,7 @@ cd ui; npm run typecheck; npm test
   `toggleHotkey` or use the tray menu.
 - **`npm` fails in PowerShell with an execution-policy error.** Use `npm.cmd`, or run from `cmd`.
 - **The island is missing a widget I expect.** Widgets added after your settings file was written are added
-  once, automatically. If you removed one on purpose it stays removed; add its id to `enabledWidgets` to bring it back.
+  once, automatically. If you turned one off on purpose it stays off; turn it back on in Settings.
 - **The timer's chime is silent.** It plays through the default output device. Check `pomodoro.sound` is
   `true` and the volume of that device; the pill still glows when a period ends.
 

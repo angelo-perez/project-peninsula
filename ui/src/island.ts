@@ -1,8 +1,20 @@
 import type { Bridge } from './bridge';
 import type { CompactPins } from './compactPins';
 import { button, icon } from './dom';
-import { SATELLITE_GAP, SIZES, TRANSITION_MS, type IslandState, type Size } from './layout';
-import { inExpandedOrder, pickCompactLayout, type CompactLayout } from './widgets/registry';
+import { PAGE_HEIGHT, SATELLITE_GAP, SIZES, TRANSITION_MS, type IslandState, type Size } from './layout';
+import {
+  clampPage,
+  landingPage,
+  pageFromScroll,
+  SETTINGS_PAGE,
+  WHEEL_COOLDOWN_MS,
+  wheelPixels,
+  wheelStep,
+} from './pager';
+import { patchSettings } from './settingsWriter';
+import { renderSettingsPage } from './settings/settingsPage';
+import { sameWidgets, type WidgetInfo } from './settings/widgetList';
+import { pickCompactLayout, resolveWidgets, type CompactLayout } from './widgets/registry';
 import type { Disposer, Visibility, Widget } from './widgets/types';
 
 /** How long a widget that stopped being active keeps the compact pill, so quick flapping does not make it jump. */
@@ -12,6 +24,14 @@ const COMPACT_SWAP_MS = 120;
 
 const PIN_ICON =
   'M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z';
+const GEAR_ICON =
+  'M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z';
+
+/** One page of the expanded island: a widget's, or Settings. */
+interface Page {
+  id: string;
+  label: string;
+}
 
 /**
  * Owns the island's state machine and the lifecycle of widget views.
@@ -51,6 +71,18 @@ export class Island {
   private readonly visibilityListeners = new Set<(visible: boolean) => void>();
   private compactVisible = true;
   private readonly stopWatchingPins: () => void;
+  private readonly stopListening: Array<() => void> = [];
+
+  // The expanded island's pages (see `mountExpanded`): the scroll container, its dots and which page shows.
+  private pages: Page[] = [];
+  private pagerEl: HTMLElement | undefined;
+  private dotButtons: HTMLButtonElement[] = [];
+  private currentPage = 0;
+  private scrollFrame: number | undefined;
+  private wheelBuildup = 0;
+  private wheelLockedUntil = 0;
+  /** Set when something (the tray) asks for Settings while the island is closed: the next opening lands there. */
+  private landOnSettings = false;
 
   /** Handed to compact views so they can pause work while the pill is not showing. */
   private readonly compactVisibility: Visibility = {
@@ -66,7 +98,8 @@ export class Island {
   constructor(
     private readonly root: HTMLElement,
     private readonly bridge: Bridge,
-    private readonly widgets: readonly Widget[],
+    private widgets: readonly Widget[],
+    private readonly catalog: readonly WidgetInfo[],
     private readonly hideOnFullscreen: boolean,
     private readonly pins: CompactPins,
   ) {
@@ -75,12 +108,15 @@ export class Island {
     this.stage.append(this.pill, this.satelliteEl);
     this.root.replaceChildren(this.stage);
 
-    this.bridge.on('host.toggleRequested', () => this.toggle());
-    this.bridge.on('host.dismissRequested', () => this.dismiss());
-    this.bridge.on('host.fullscreenChanged', (payload) => {
-      this.fullscreen = (payload as { active?: boolean } | undefined)?.active === true;
-      void this.go(this.restingState());
-    });
+    this.stopListening.push(
+      this.bridge.on('host.toggleRequested', () => this.toggle()),
+      this.bridge.on('host.dismissRequested', () => this.dismiss()),
+      this.bridge.on('host.openSettings', () => this.openSettings()),
+      this.bridge.on('host.fullscreenChanged', (payload) => {
+        this.fullscreen = (payload as { active?: boolean } | undefined)?.active === true;
+        void this.go(this.restingState());
+      }),
+    );
 
     // A pin the user just flipped applies at once, with none of the grace period given to flapping sources.
     this.stopWatchingPins = this.pins.subscribe(() => {
@@ -107,6 +143,16 @@ export class Island {
     this.mountCompact();
     this.mountSatellite();
     this.observeCompactWidgets();
+  }
+
+  /** Opens the island on its Settings page (the tray's "Settings..."), or goes there if it is already open. */
+  private openSettings(): void {
+    if (this.state === 'expanded') {
+      this.goToPage(this.pages.length - 1);
+      return;
+    }
+    this.landOnSettings = true;
+    void this.go('expanded');
   }
 
   private computeLayout(): CompactLayout {
@@ -307,18 +353,145 @@ export class Island {
     this.satelliteEl.replaceChildren();
   }
 
-  private mountExpanded(): void {
+  /**
+   * The expanded island is a vertical pager: one page per widget, in the user's order, then Settings. It is a scroll
+   * container with snap points (`.pager`), moved a page at a time by the wheel or by the dots (`.dots`). It opens on
+   * the page of whatever owns the compact pill, or on Settings when the tray asked for it; `targetId` is the page to
+   * stay on when the pages are rebuilt (see `setWidgets`).
+   */
+  private mountExpanded(targetId?: string): void {
     if (this.expandedDisposers.length > 0) return;
     this.expandedEl.replaceChildren();
     this.pinButtons.clear();
-    for (const widget of inExpandedOrder(this.widgets)) {
-      const slot = el('section', 'widget');
+    this.pages = [];
+    const pager = el('div', 'pager');
+
+    for (const widget of this.widgets) {
+      const page = el('section', 'page');
+      const slot = el('div', 'widget');
       slot.dataset.widget = widget.id;
-      this.expandedEl.append(slot);
+      page.append(slot);
+      pager.append(page);
       this.expandedDisposers.push(widget.renderExpanded(slot, { bridge: this.bridge }));
       if (widget.compact) this.addPin(slot, widget); // after the widget, whose render replaces the slot's children
+      this.pages.push({ id: widget.id, label: this.catalog.find((info) => info.id === widget.id)?.displayName ?? widget.id });
     }
+
+    const settingsPage = el('section', 'page');
+    const settingsSlot = el('div', 'widget');
+    settingsSlot.dataset.widget = SETTINGS_PAGE;
+    settingsPage.append(settingsSlot);
+    pager.append(settingsPage);
+    this.expandedDisposers.push(
+      renderSettingsPage(settingsSlot, {
+        catalog: this.catalog,
+        enabled: () => this.widgets.map((widget) => widget.id),
+        change: (ids) => this.applyEnabled(ids),
+      }),
+    );
+    this.pages.push({ id: SETTINGS_PAGE, label: 'Settings' });
+
+    pager.addEventListener('scroll', () => this.onPagerScroll(), { passive: true });
+    pager.addEventListener('wheel', (event) => this.onWheel(event), { passive: false });
+    const dots = this.createDots();
+    this.expandedEl.append(pager, dots);
+    this.pagerEl = pager;
+
+    const ids = this.pages.map((page) => page.id);
+    const wanted = targetId !== undefined ? ids.indexOf(targetId) : this.landOnSettings ? ids.length - 1 : -1;
+    this.landOnSettings = false;
+    this.currentPage = wanted >= 0 ? wanted : landingPage(ids, this.layout.main?.id);
+    pager.scrollTo({ top: this.currentPage * PAGE_HEIGHT, behavior: 'instant' });
+    this.refreshDots();
     this.refreshPins();
+  }
+
+  /** The column of dots in the right margin: one per page, the last one a gear (Settings). */
+  private createDots(): HTMLElement {
+    const dots = el('nav', 'dots');
+    dots.setAttribute('aria-label', 'Pages');
+    this.dotButtons = this.pages.map((page, index) => {
+      const dot = button(page.label, dots, page.id === SETTINGS_PAGE ? 'dot gear' : 'dot');
+      if (page.id === SETTINGS_PAGE) dot.append(icon(GEAR_ICON));
+      dot.addEventListener('click', () => this.goToPage(index));
+      return dot;
+    });
+    return dots;
+  }
+
+  private refreshDots(): void {
+    this.dotButtons.forEach((dot, index) => {
+      const current = index === this.currentPage;
+      dot.classList.toggle('on', current);
+      if (current) dot.setAttribute('aria-current', 'page');
+      else dot.removeAttribute('aria-current');
+    });
+  }
+
+  /** Scrolls to a page, smoothly unless the user asked for reduced motion. */
+  private goToPage(index: number): void {
+    const pager = this.pagerEl;
+    if (!pager) return;
+    const target = clampPage(index, this.pages.length);
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    pager.scrollTo({ top: target * PAGE_HEIGHT, behavior: reduced ? 'instant' : 'smooth' });
+    this.currentPage = target;
+    this.refreshDots();
+  }
+
+  /** Keeps the dots in step with the scroll position (also when a touchpad or the snap moves it). */
+  private onPagerScroll(): void {
+    if (this.scrollFrame !== undefined) return;
+    this.scrollFrame = requestAnimationFrame(() => {
+      this.scrollFrame = undefined;
+      if (!this.pagerEl) return;
+      const page = pageFromScroll(this.pagerEl.scrollTop, PAGE_HEIGHT, this.pages.length);
+      if (page === this.currentPage) return;
+      this.currentPage = page;
+      this.refreshDots();
+    });
+  }
+
+  /** One wheel gesture, one page: the movement builds up to a threshold, then a short lock swallows the momentum. */
+  private onWheel(event: WheelEvent): void {
+    event.preventDefault();
+    const now = performance.now();
+    if (now < this.wheelLockedUntil) return;
+    const { accumulated, step } = wheelStep(this.wheelBuildup, wheelPixels(event.deltaY, event.deltaMode, PAGE_HEIGHT));
+    this.wheelBuildup = accumulated;
+    if (step === 0) return;
+    this.wheelLockedUntil = now + WHEEL_COOLDOWN_MS;
+    this.goToPage(this.currentPage + step);
+  }
+
+  /**
+   * The Settings page changed the widget list: save it and rebuild the island with it, at once. (The host replaces the
+   * whole settings record on `settings.update`, so `patchSettings` reads, merges and writes.)
+   */
+  private applyEnabled(ids: string[]): void {
+    this.setWidgets(resolveWidgets(ids));
+    void patchSettings(this.bridge, { enabledWidgets: ids });
+  }
+
+  /**
+   * Replaces the widgets at runtime: which there are and in what order. The compact pill is worked out again and the
+   * pages rebuilt, staying on the page the user is on. All timer and media state lives in the host, so nothing is lost.
+   */
+  setWidgets(next: readonly Widget[]): void {
+    if (sameWidgets(next.map((widget) => widget.id), this.widgets.map((widget) => widget.id))) return;
+    const staying = this.pages[this.currentPage]?.id;
+
+    this.observerDisposers.forEach((dispose) => dispose());
+    this.observerDisposers = [];
+    this.active.clear();
+    this.widgets = next;
+
+    if (this.state === 'expanded') {
+      this.unmountExpanded();
+      this.mountExpanded(staying);
+    }
+    this.observeCompactWidgets();
+    this.reselectCompact(true);
   }
 
   /** A small pin in the margin beside a widget: on means the widget may take the compact pill. */
@@ -344,6 +517,9 @@ export class Island {
     this.expandedDisposers.forEach((dispose) => dispose());
     this.expandedDisposers = [];
     this.pinButtons.clear();
+    this.pagerEl = undefined;
+    this.dotButtons = [];
+    this.wheelBuildup = 0;
   }
 
   dispose(): void {
@@ -352,6 +528,8 @@ export class Island {
     clearTimeout(this.swapTimer);
     clearTimeout(this.satelliteTimer);
     this.stopWatchingPins();
+    this.stopListening.forEach((stop) => stop());
+    this.stopListening.length = 0;
     this.unmountExpanded();
     this.observerDisposers.forEach((dispose) => dispose());
     this.observerDisposers = [];

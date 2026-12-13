@@ -174,8 +174,8 @@ body {
 
 .expanded {
   box-sizing: border-box;
-  width: 400px;
-  padding: 14px 22px;
+  width: 430px; /* keep in sync with SIZES.expanded in layout.ts */
+  height: 150px;
   opacity: 0;
   pointer-events: none;
 }
@@ -192,37 +192,241 @@ body {
   transition-delay: 90ms;
 }
 
-/* Clock footer: one centred line. */
-.clock-line {
-  display: flex;
-  align-items: baseline;
-  justify-content: center;
-  gap: 8px;
-  line-height: 20px;
+/* Clock page: the time large, the date under it. */
+.clock-page {
+  display: grid;
+  justify-items: center;
+  row-gap: 2px;
   white-space: nowrap;
 }
 
 .clock-time {
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 44px;
+  font-weight: 300;
+  line-height: 1.1;
+  letter-spacing: -0.5px;
   font-variant-numeric: tabular-nums;
 }
 
-.clock-separator,
 .clock-date {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--island-muted);
 }
 
-/* Widgets stack inside the expanded island, separated by a hairline. */
+/* The expanded island is a pager: one page per widget (then Settings), scrolled a page at a time with snap points. */
+.pager {
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-snap-type: y mandatory;
+  scrollbar-width: none;
+}
+
+.pager::-webkit-scrollbar {
+  display: none;
+}
+
+.page {
+  box-sizing: border-box;
+  display: grid;
+  align-content: center;
+  height: 150px; /* PAGE_HEIGHT in layout.ts */
+  padding: 0 52px 0 22px; /* room on the right for the pin column and the dots */
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+
 .widget {
   position: relative;
 }
 
-.widget + .widget {
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid rgb(255 255 255 / 0.12);
+/* The page dots, down the right edge; the last one is a gear (Settings). */
+.dots {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  transform: translateY(-50%);
+}
+
+.dot {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #fff;
+  cursor: pointer;
+}
+
+.dot::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.3;
+  transition:
+    opacity 140ms ease-out,
+    transform 140ms ease-out;
+}
+
+.dot:hover::before {
+  opacity: 0.7;
+}
+
+.dot.on::before {
+  opacity: 1;
+  transform: scale(1.4);
+}
+
+.dot.gear::before {
+  display: none;
+}
+
+.dot.gear svg {
+  width: 12px;
+  height: 12px;
+  fill: currentColor;
+  opacity: 0.35;
+  transition: opacity 140ms ease-out;
+}
+
+.dot.gear:hover svg {
+  opacity: 0.75;
+}
+
+.dot.gear.on svg {
+  opacity: 1;
+}
+
+.dot:focus-visible {
+  outline: 2px solid rgb(255 255 255 / 0.7);
+  outline-offset: 1px;
+  border-radius: 50%;
+}
+
+/* Settings page: which widgets are on and in what order. */
+.set {
+  display: grid;
+  row-gap: 10px;
+}
+
+.set-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.set-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.set-hint {
+  font-size: 11px;
+  color: var(--island-muted);
+}
+
+.set-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 16px;
+}
+
+.set-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+}
+
+.set-row.off .set-name {
+  color: var(--island-muted);
+}
+
+.set-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.set-switch {
+  position: relative;
+  flex: none;
+  width: 30px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: rgb(255 255 255 / 0.22);
+  cursor: pointer;
+  transition: background-color 140ms ease-out;
+}
+
+.set-switch[aria-checked='true'] {
+  background: #34c759;
+}
+
+.set-switch:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.set-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 140ms var(--ease);
+}
+
+.set-switch[aria-checked='true'] .set-knob {
+  transform: translateX(12px);
+}
+
+.set-moves {
+  display: flex;
+  gap: 2px;
+}
+
+.set-move {
+  width: 20px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #fff;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.set-move:hover:not(:disabled) {
+  background: rgb(255 255 255 / 0.14);
+}
+
+.set-move:disabled {
+  opacity: 0.2;
+  cursor: default;
+}
+
+.set-switch:focus-visible,
+.set-move:focus-visible {
+  outline: 2px solid rgb(255 255 255 / 0.7);
+  outline-offset: 1px;
 }
 
 /* A small pin in the margin beside a widget that can take the compact pill; lit when it is allowed to. */
@@ -244,10 +448,6 @@ body {
   transition:
     opacity 120ms ease-out,
     background-color 120ms ease-out;
-}
-
-.widget + .widget > .pin {
-  top: 13px;
 }
 
 .pin svg {

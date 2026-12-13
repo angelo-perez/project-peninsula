@@ -53,12 +53,11 @@ export interface Widget {
   /** Matches `WidgetDescriptor.Id` on the C# side. */
   id: string;
   /**
-   * Position in the expanded island, lowest first. Widgets without one keep the settings order (and
-   * sort before any that have one). The compact pill is unaffected: it always shows the first widget
-   * in the settings order.
+   * The widget the compact pill shows when no other widget has something to show (the clock). Without one the
+   * first widget in the user's order does. The expanded island stacks widgets in the user's order.
    */
-  expandedOrder?: number;
-  /** Optional: claim the compact pill while active. Without it the widget only shows when it is first. */
+  fallback?: boolean;
+  /** Optional: claim the compact pill while active. Without it the widget only shows when it is the fallback. */
   compact?: CompactSpec;
   renderCompact(root: HTMLElement, context: WidgetContext): Disposer;
   /** The small pill beside another widget's pill, sized by `compact.satellite`. */

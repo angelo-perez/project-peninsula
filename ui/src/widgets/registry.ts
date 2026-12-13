@@ -6,14 +6,6 @@ import type { Widget } from './types';
 /** Every widget the UI knows how to draw. Add new widgets here and in WidgetCatalog.cs. */
 const ALL: readonly Widget[] = [clockWidget, nowPlayingWidget, pomodoroWidget];
 
-/** The order widgets are stacked in the expanded island: by `expandedOrder`, otherwise as given (stable). */
-export function inExpandedOrder(widgets: readonly Widget[]): Widget[] {
-  return widgets
-    .map((widget, index) => ({ widget, index }))
-    .sort((a, b) => (a.widget.expandedOrder ?? -1) - (b.widget.expandedOrder ?? -1) || a.index - b.index)
-    .map(({ widget }) => widget);
-}
-
 /** Widgets that currently have something for the compact pill, and whether each one is an urgent alert. */
 export type ActiveCompact = ReadonlyMap<string, { urgent: boolean }>;
 
@@ -29,7 +21,7 @@ export interface CompactLayout {
  * Candidates are the widgets that are active and that the user has pinned to the compact pill; an urgent widget
  * (an alert) is a candidate even when unpinned. The most urgent, then highest-priority candidate owns the pill. If
  * another candidate can draw a satellite, it sits beside the pill, so music and a timer can both show. With no
- * candidates the first widget in the user's order owns the pill (the clock by default).
+ * candidates the idle widget owns the pill: the one marked `fallback` (the clock), else the first in the user's order.
  */
 export function pickCompactLayout(
   widgets: readonly Widget[],
@@ -49,7 +41,7 @@ export function pickCompactLayout(
 
   const [main, ...rest] = candidates;
   const satellite = rest.find((widget) => widget.compact?.satellite !== undefined && widget.renderSatellite !== undefined);
-  return { main: main ?? widgets[0], satellite: main ? satellite : undefined };
+  return { main: main ?? widgets.find((widget) => widget.fallback) ?? widgets[0], satellite: main ? satellite : undefined };
 }
 
 /** The widgets the user can pin to the compact pill: those that can claim it. */

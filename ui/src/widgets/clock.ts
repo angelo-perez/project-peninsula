@@ -53,7 +53,7 @@ function everyAligned(periodMs: number, tick: () => void): () => void {
 
 export const clockWidget: Widget = {
   id: 'clock',
-  expandedOrder: 100, // a quiet footer under the other widgets
+  fallback: true, // what the compact pill shows when nothing is playing or running
 
   renderCompact(root) {
     // "Sat 28 | 5:35 PM": muted date, hairline divider, then the time with a small period.
@@ -81,21 +81,18 @@ export const clockWidget: Widget = {
   },
 
   renderExpanded(root) {
-    // One centred line: "5:20:13 PM · Sunday, November 29".
-    const line = document.createElement('div');
-    line.className = 'clock-line';
-    const time = document.createElement('span');
+    // The time large with the date under it: "5:20 PM" over "Sunday, November 29".
+    const page = document.createElement('div');
+    page.className = 'clock-page';
+    const time = document.createElement('div');
     time.className = 'clock-time';
-    const separator = document.createElement('span');
-    separator.className = 'clock-separator';
-    separator.textContent = '·';
-    const date = document.createElement('span');
+    const date = document.createElement('div');
     date.className = 'clock-date';
-    line.append(time, separator, date);
-    root.replaceChildren(line);
+    page.append(time, date);
+    root.replaceChildren(page);
     return everyAligned(1_000, () => {
       const now = new Date();
-      time.textContent = formatClock(now, { seconds: true });
+      time.textContent = formatClock(now);
       date.textContent = formatDate(now);
     });
   },

@@ -32,10 +32,10 @@ public sealed class JsonSettingsStoreTests : IDisposable
     {
         using var store = new JsonSettingsStore(FilePath);
 
-        await store.SaveAsync(new AppSettings { EnabledWidgets = [], HideOnFullscreen = false });
+        await store.SaveAsync(new AppSettings { EnabledWidgets = ["pomodoro", "clock"], HideOnFullscreen = false });
         var loaded = await store.LoadAsync();
 
-        Assert.Empty(loaded.EnabledWidgets);
+        Assert.Equal(["pomodoro", "clock"], loaded.EnabledWidgets);
         Assert.False(loaded.HideOnFullscreen);
     }
 
@@ -60,7 +60,7 @@ public sealed class JsonSettingsStoreTests : IDisposable
 
         var settings = await store.LoadAsync();
 
-        Assert.Equal(["clock", "pomodoro"], settings.EnabledWidgets); // a file with no version also gets the newer widgets
+        Assert.Equal(["pomodoro", "clock"], settings.EnabledWidgets); // a file with no version also gets the newer widgets, in the old stacking order
     }
 
     [Fact]
@@ -83,13 +83,56 @@ public sealed class JsonSettingsStoreTests : IDisposable
         using var store = new JsonSettingsStore(FilePath);
 
         var migrated = await store.LoadAsync();
-        Assert.Equal(["clock", "nowplaying", "pomodoro"], migrated.EnabledWidgets);
+        Assert.Equal(["nowplaying", "pomodoro", "clock"], migrated.EnabledWidgets);
         Assert.Equal(AppSettings.CurrentVersion, migrated.SettingsVersion);
 
         // The user removes the timer; saved settings carry the current version, so it is not added back.
-        await store.SaveAsync(migrated with { EnabledWidgets = ["clock", "nowplaying"] });
+        await store.SaveAsync(migrated with { EnabledWidgets = ["nowplaying", "clock"] });
         var reloaded = await store.LoadAsync();
-        Assert.Equal(["clock", "nowplaying"], reloaded.EnabledWidgets);
+        Assert.Equal(["nowplaying", "clock"], reloaded.EnabledWidgets);
+    }
+
+    [Fact]
+    public async Task A_version_2_file_keeps_the_stacking_order_it_always_had()
+    {
+        // Before version 3 the expanded island stacked player, timer, clock whatever the list said.
+        Directory.CreateDirectory(_directory);
+        await File.WriteAllTextAsync(FilePath, """{"settingsVersion":2,"enabledWidgets":["clock","nowplaying","pomodoro"]}""");
+        using var store = new JsonSettingsStore(FilePath);
+
+        var migrated = await store.LoadAsync();
+
+        Assert.Equal(["nowplaying", "pomodoro", "clock"], migrated.EnabledWidgets);
+        Assert.Equal(AppSettings.CurrentVersion, migrated.SettingsVersion);
+    }
+
+    [Fact]
+    public async Task A_current_file_keeps_the_order_the_user_chose()
+    {
+        Directory.CreateDirectory(_directory);
+        await File.WriteAllTextAsync(
+            FilePath,
+            $$"""{"settingsVersion":{{AppSettings.CurrentVersion}},"enabledWidgets":["clock","pomodoro","nowplaying"]}""");
+        using var store = new JsonSettingsStore(FilePath);
+
+        var loaded = await store.LoadAsync();
+
+        Assert.Equal(["clock", "pomodoro", "nowplaying"], loaded.EnabledWidgets);
+    }
+
+    [Fact]
+    public async Task The_clock_cannot_be_turned_off_and_comes_back_at_the_end()
+    {
+        Directory.CreateDirectory(_directory);
+        await File.WriteAllTextAsync(
+            FilePath,
+            $$"""{"settingsVersion":{{AppSettings.CurrentVersion}},"enabledWidgets":["pomodoro"]}""");
+        using var store = new JsonSettingsStore(FilePath);
+
+        var loaded = await store.LoadAsync();
+
+        Assert.Equal(["pomodoro", "clock"], loaded.EnabledWidgets);
+        Assert.Equal(["nowplaying", "pomodoro", "clock"], new AppSettings().EnabledWidgets);
     }
 
     [Fact]

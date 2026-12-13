@@ -235,22 +235,35 @@ export function createMockBridge(): MockBridge {
     return pomoState();
   };
 
-  // Settings as the host would keep them. The UI replaces the whole record on `settings.update`.
-  let mockSettings: Record<string, unknown> = {
-    enabledWidgets: ['clock', 'nowplaying', 'pomodoro'],
+  // Settings as the host would keep them. The UI replaces the whole record on `settings.update`. In a browser they
+  // are kept in localStorage, so a reload keeps the widgets you switched on or off.
+  const SETTINGS_KEY = 'peninsula.mockSettings';
+  const storage = typeof window === 'undefined' ? undefined : window.localStorage;
+  const defaultSettings: Record<string, unknown> = {
+    settingsVersion: 3,
+    enabledWidgets: ['nowplaying', 'pomodoro', 'clock'],
     startWithWindows: false,
     hideOnFullscreen: true,
     compactWidgets: ['nowplaying', 'pomodoro'],
     visualizerStyle: 'framed',
     visualizerSensitivity: 1,
   };
+  const loadSettings = (): Record<string, unknown> => {
+    try {
+      const saved = storage?.getItem(SETTINGS_KEY);
+      return saved ? { ...defaultSettings, ...(JSON.parse(saved) as Record<string, unknown>) } : { ...defaultSettings };
+    } catch {
+      return { ...defaultSettings };
+    }
+  };
+  let mockSettings = loadSettings();
 
   const handlers: Record<string, (payload: unknown) => unknown> = {
     'app.getInfo': () => ({ name: 'Peninsula (browser mock)', version: '0.0.0-dev' }),
     'widgets.list': () => [
-      { id: 'clock', displayName: 'Clock', defaultEnabled: true },
-      { id: 'nowplaying', displayName: 'Now Playing', defaultEnabled: true },
-      { id: 'pomodoro', displayName: 'Pomodoro', defaultEnabled: true },
+      { id: 'nowplaying', displayName: 'Now Playing', defaultEnabled: true, locked: false },
+      { id: 'pomodoro', displayName: 'Pomodoro', defaultEnabled: true, locked: false },
+      { id: 'clock', displayName: 'Clock', defaultEnabled: true, locked: true },
     ],
     'settings.get': () => ({ ...mockSettings }),
     'pomodoro.getState': () => pomoState(),
@@ -304,8 +317,13 @@ export function createMockBridge(): MockBridge {
       return { available: true };
     },
     'settings.update': (payload) => {
-      mockSettings = { ...(payload as Record<string, unknown>) };
-      return mockSettings;
+      const next = { ...(payload as Record<string, unknown>) };
+      // Like the host: the clock cannot be turned off.
+      const widgets = Array.isArray(next.enabledWidgets) ? (next.enabledWidgets as string[]) : [];
+      next.enabledWidgets = widgets.includes('clock') ? widgets : [...widgets, 'clock'];
+      mockSettings = next;
+      storage?.setItem(SETTINGS_KEY, JSON.stringify(next));
+      return next;
     },
     'island.setSize': () => null,
     'island.setInteractive': () => null,

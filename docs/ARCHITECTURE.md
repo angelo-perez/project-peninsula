@@ -55,6 +55,7 @@ defined in `BridgeMessage.cs` and mirrored in `ui/src/bridge.ts`. Channels so fa
 | `app.getInfo` | request | App name and version |
 | `widgets.list` | request | Widgets the host knows about |
 | `settings.get` / `settings.update` | request | Read and write user settings |
+| `host.openSettings` | event | The tray's "Settings...": the island expands and lands on its Settings page |
 | `island.setSize` | request | Resize the native window to fit the island |
 | `island.setInteractive` | request | `{ interactive }`: accept real clicks (expanded) or be click-through (compact, tucked) |
 | `media.getState` | request | Current track (no payload when nothing is playing) |
@@ -253,9 +254,39 @@ pill; the expanded island has a small pin in the margin beside each widget to fl
   time" or "Back to focus"; then the layout returns. Reduced motion keeps the glow steady.
 - The pill and the satellite are centred as one group in a flex `.stage`, so the pair shifts together when the
   timer appears. `island.setSize` reports the union width (pill, 8 px gap, satellite), so the host's hit rect for
-  the middle click covers both. The window is still sized once (ADR-5); expanded is now 400x260 to fit the timer.
+  the middle click covers both. The window is still sized once (ADR-5); expanded was 400x260 to fit the timer, then 430x150 once it became one page at a time (ADR-13).
 - Pins are saved by reading the settings, changing only `compactWidgets` and writing them back
   (`ui/src/compactPins.ts`), because `settings.update` replaces the whole record.
+
+### ADR-13: Settings are a page of the island; the expanded island is a pager
+
+The expanded island shows **one page at a time** instead of stacking every widget: one page per enabled widget, in the
+user's order, then a built-in **Settings** page. It is a scroll container with snap points (`.pager`), 430x150 (so the
+window is smaller than the 400x260 stack it replaced). The wheel moves one page per gesture (movement builds up to a
+threshold, then a short lock swallows momentum; `pager.ts` holds the pure rules), a column of dots in the right
+margin shows and sets the page, and the last dot is a gear (Settings). The island opens on the page of whatever owns
+the compact pill (music playing opens the player, a running timer opens the timer), else the first page.
+
+Settings live inside the island, not in a second window, so there is one window and one WebView. The cost is that
+the island never takes keyboard focus (ADR-5, ADR-7): Settings is clicks only (switches and arrows). Anything that
+needs typing, such as a hotkey recorder, has to make the island activatable while it records; that is future work.
+The tray's "Settings..." shows the island if hidden and posts `host.openSettings`, and the island expands onto the
+Settings page.
+
+- **Version 1 has one section, Widgets:** turn widgets on and off and put them in order (`ui/src/settings/`). Each
+  new topic becomes another page. Changes save at once through `patchSettings` and apply **live**: `Island.setWidgets`
+  re-reads the compact owners, rebuilds the pages and stays on the current one. The timer and media state live in the
+  host, so nothing is lost.
+- **The order is the order of the pages.** It used to be fixed per widget (`expandedOrder`) while the list order only
+  decided the compact fallback, so reordering did nothing. Now the list is the page order, and the compact pill's idle
+  widget is the one marked `Widget.fallback` (the clock), wherever it sits.
+- **The clock is locked** (`WidgetDescriptor.Locked`): it is the idle pill and cannot be turned off.
+  `AppSettings.Normalized` puts a locked widget back if a hand edit removed it. The default order is player, timer,
+  clock (`WidgetCatalog.All`).
+- **Settings version 3.** `MigratedFrom` puts an older file's list in the order the island used to stack widgets
+  (player, timer, clock), so an upgraded install looks the same. `JsonSettingsStore` migrates from the file's own
+  version, not only unversioned files. From version 3 on the order is the user's and is left alone.
+- In the browser mock the settings live in `localStorage`, so a reload keeps your choices.
 
 ### ADR-6: Local-only data
 

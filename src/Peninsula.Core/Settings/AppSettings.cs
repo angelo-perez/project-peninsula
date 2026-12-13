@@ -8,14 +8,18 @@ namespace Peninsula.Core.Settings;
 public sealed record AppSettings
 {
     /// <summary>
-    /// The version of the settings layout. Version 2 added the Pomodoro widget. A file without a version
-    /// (written before this existed) counts as version 1; see <see cref="MigratedFrom"/>.
+    /// The version of the settings layout. Version 2 added the Pomodoro widget; version 3 made the order of
+    /// <see cref="EnabledWidgets"/> the order of the expanded island. A file without a version (written before this
+    /// existed) counts as version 1; see <see cref="MigratedFrom"/>.
     /// </summary>
-    public const int CurrentVersion = 2;
+    public const int CurrentVersion = 3;
 
     public int SettingsVersion { get; init; } = CurrentVersion;
 
-    /// <summary>Ordered list of enabled widget ids. Disabled widgets are simply absent.</summary>
+    /// <summary>
+    /// Ordered list of enabled widget ids: top to bottom in the expanded island. Disabled widgets are simply
+    /// absent. A locked widget (the clock) is always present.
+    /// </summary>
     public IReadOnlyList<string> EnabledWidgets { get; init; } = WidgetCatalog.DefaultOrder;
 
     /// <summary>
@@ -50,12 +54,13 @@ public sealed record AppSettings
     public string ToggleHotkey { get; init; } = HotkeyBinding.Default.ToString();
 
     /// <summary>
-    /// Returns a copy with unknown or duplicate widget ids removed (order preserved) and an
-    /// unparseable hotkey replaced by the default.
+    /// Returns a copy with unknown or duplicate widget ids removed (order preserved), locked widgets put back at the
+    /// end if missing, and an unparseable hotkey replaced by the default.
     /// </summary>
     public AppSettings Normalized() => this with
     {
-        EnabledWidgets = [.. (EnabledWidgets ?? []).Where(WidgetCatalog.IsKnown).Distinct(StringComparer.Ordinal)],
+        EnabledWidgets = WithLockedWidgets(
+            (EnabledWidgets ?? []).Where(WidgetCatalog.IsKnown).Distinct(StringComparer.Ordinal)),
         CompactWidgets = [.. (CompactWidgets ?? []).Where(WidgetCatalog.IsKnown).Distinct(StringComparer.Ordinal)],
         Pomodoro = (Pomodoro ?? new PomodoroSettings()).Normalized(),
         VisualizerStyle = VisualizerStyles.OrDefault(VisualizerStyle),
@@ -65,10 +70,19 @@ public sealed record AppSettings
             : HotkeyBinding.Default.ToString(),
     };
 
+    private static List<string> WithLockedWidgets(IEnumerable<string> ids)
+    {
+        var list = ids.ToList();
+        list.AddRange(WidgetCatalog.All.Where(w => w.Locked && !list.Contains(w.Id, StringComparer.Ordinal)).Select(w => w.Id));
+        return list;
+    }
+
     /// <summary>
     /// Brings settings read from an older file up to date: widgets introduced after <paramref name="fromVersion"/>
     /// are added to the end of <see cref="EnabledWidgets"/> once, so an existing install finds them. A widget the
-    /// user removes afterwards stays removed, because the version is now current.
+    /// user removes afterwards stays removed, because the version is now current. A file older than version 3 also
+    /// has its list put in the order the expanded island used to stack the widgets in (it was fixed, whatever the
+    /// list said), so an install looks the same as before and the order is the user's to change from then on.
     /// </summary>
     public AppSettings MigratedFrom(int fromVersion)
     {
@@ -81,6 +95,16 @@ public sealed record AppSettings
         var added = WidgetCatalog.All
             .Where(w => w.DefaultEnabled && w.Since > fromVersion && !enabled.Contains(w.Id, StringComparer.Ordinal))
             .Select(w => w.Id);
-        return this with { EnabledWidgets = [.. enabled, .. added], SettingsVersion = CurrentVersion };
+        IEnumerable<string> ids = [.. enabled, .. added];
+
+        if (fromVersion < 3)
+        {
+            ids = ids.Select((id, index) => (id, index))
+                .OrderBy(item => WidgetCatalog.LegacyStackPosition(item.id))
+                .ThenBy(item => item.index)
+                .Select(item => item.id);
+        }
+
+        return this with { EnabledWidgets = [.. ids], SettingsVersion = CurrentVersion };
     }
 }

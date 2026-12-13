@@ -171,6 +171,17 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>Shows the island if it is hidden and opens it on its Settings page (the tray's "Settings...").</summary>
+    public void ShowSettings()
+    {
+        if (!IsVisible)
+        {
+            ToggleVisibility();
+        }
+
+        PostEvent("host.openSettings");
+    }
+
     private void SetClickThrough(bool clickThrough)
     {
         _clickThrough = clickThrough;

@@ -29,9 +29,10 @@ public sealed class JsonSettingsStore(string filePath) : ISettingsStore, IDispos
             var root = document.RootElement;
             var loaded = root.Deserialize<AppSettings>(BridgeJson.Options) ?? new AppSettings();
 
-            // A file with no version predates versioning: it is version 1, and may need newer widgets added.
+            // A file with no version predates versioning: it is version 1. Older files may need newer widgets added
+            // and their layout brought up to date (see AppSettings.MigratedFrom).
             var versioned = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("settingsVersion", out _);
-            return (versioned ? loaded : loaded.MigratedFrom(1)).Normalized();
+            return loaded.MigratedFrom(versioned ? loaded.SettingsVersion : 1).Normalized();
         }
         catch (JsonException)
         {

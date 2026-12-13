@@ -142,7 +142,6 @@ const ICONS = {
 
 export const nowPlayingWidget: Widget = {
   id: 'nowplaying',
-  expandedOrder: 0,
 
   /** While something is playing (or recently paused) the compact pill becomes the player. */
   compact: {

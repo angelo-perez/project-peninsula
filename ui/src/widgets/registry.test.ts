@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { inExpandedOrder, pickCompactLayout, pinnable, resolveWidgets, type ActiveCompact } from './registry';
+import { pickCompactLayout, pinnable, resolveWidgets, type ActiveCompact } from './registry';
 import type { Widget } from './types';
 
 const noop = () => () => {};
-const widget = (id: string, expandedOrder?: number): Widget => ({
+const widget = (id: string, fallback = false): Widget => ({
   id,
-  ...(expandedOrder === undefined ? {} : { expandedOrder }),
+  ...(fallback ? { fallback } : {}),
   renderCompact: noop,
   renderExpanded: noop,
 });
@@ -53,6 +53,12 @@ describe('pickCompactLayout', () => {
     expect(ids(pickCompactLayout([], active(), pinned()))).toEqual([undefined, undefined]);
   });
 
+  it('falls back to the widget marked as the fallback, wherever it sits in the order', () => {
+    const widgets = [claimant('player', 10), widget('clock', true)];
+    expect(ids(pickCompactLayout(widgets, active(), pinned('player')))).toEqual(['clock', undefined]);
+    expect(ids(pickCompactLayout(widgets, active('player'), pinned('player')))).toEqual(['player', undefined]);
+  });
+
   describe('with a satellite', () => {
     const widgets = [widget('clock'), claimant('music', 10), withSatellite('timer', 5)];
 
@@ -98,33 +104,21 @@ describe('pinnable', () => {
   });
 });
 
-describe('inExpandedOrder', () => {
-  it('sorts by expandedOrder, lowest first', () => {
-    const ordered = inExpandedOrder([widget('clock', 100), widget('player', 0)]);
-    expect(ordered.map((w) => w.id)).toEqual(['player', 'clock']);
-  });
-
-  it('keeps the given order for widgets without one, ahead of those with one', () => {
-    const ordered = inExpandedOrder([widget('a'), widget('footer', 100), widget('b')]);
-    expect(ordered.map((w) => w.id)).toEqual(['a', 'b', 'footer']);
-  });
-
-  it('does not change the input', () => {
-    const input = [widget('clock', 100), widget('player', 0)];
-    inExpandedOrder(input);
-    expect(input.map((w) => w.id)).toEqual(['clock', 'player']);
+describe('resolveWidgets', () => {
+  it('keeps the user order (it is the order of the expanded island) and drops unknown ids', () => {
+    expect(resolveWidgets(['pomodoro', 'ghost', 'clock', 'nowplaying']).map((w) => w.id)).toEqual(['pomodoro', 'clock', 'nowplaying']);
   });
 });
 
 describe('the real widgets', () => {
-  it('stack the player above the timer above the clock while the clock still leads the pill', () => {
-    const widgets = resolveWidgets(['clock', 'nowplaying', 'pomodoro']);
-    expect(widgets[0]?.id).toBe('clock');
-    expect(inExpandedOrder(widgets).map((w) => w.id)).toEqual(['nowplaying', 'pomodoro', 'clock']);
+  it('show the clock when nothing is playing, wherever the user put it', () => {
+    for (const order of [['nowplaying', 'pomodoro', 'clock'], ['clock', 'nowplaying', 'pomodoro'], ['pomodoro', 'clock']]) {
+      expect(pickCompactLayout(resolveWidgets(order), active(), pinned('nowplaying', 'pomodoro')).main?.id).toBe('clock');
+    }
   });
 
   it('put music beside the timer when both are showing', () => {
-    const widgets = resolveWidgets(['clock', 'nowplaying', 'pomodoro']);
+    const widgets = resolveWidgets(['nowplaying', 'pomodoro', 'clock']);
     const both: ActiveCompact = new Map([
       ['nowplaying', { urgent: false }],
       ['pomodoro', { urgent: false }],
