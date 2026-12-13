@@ -38,6 +38,7 @@ MinVersion=10.0.17763
 OutputDir=..\publish
 OutputBaseFilename=Peninsula-Setup-{#AppVersion}-win-x64
 UninstallDisplayIcon={app}\{#AppExe}
+SetupIconFile=..\src\Peninsula.App\Assets\peninsula.ico
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern

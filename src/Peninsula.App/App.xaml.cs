@@ -107,6 +107,28 @@ public partial class App : Application
             System.Windows.Forms.ToolTipIcon.Warning);
     }
 
+    /// <summary>The app icon from the assembly's resources (the generic application icon if it cannot be read).</summary>
+    private static System.Drawing.Icon LoadTrayIcon()
+    {
+        try
+        {
+            var stream = GetResourceStream(new Uri("pack://application:,,,/Assets/peninsula.ico"))?.Stream;
+            if (stream is not null)
+            {
+                using (stream)
+                {
+                    return new System.Drawing.Icon(stream);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or UriFormatException)
+        {
+            // Fall through: a missing icon must not stop the app from starting.
+        }
+
+        return System.Drawing.SystemIcons.Application;
+    }
+
     private void CreateTrayIcon()
     {
         var menu = new System.Windows.Forms.ContextMenuStrip();
@@ -117,7 +139,7 @@ public partial class App : Application
         _tray = new System.Windows.Forms.NotifyIcon
         {
             Text = "Peninsula",
-            Icon = System.Drawing.SystemIcons.Application, // TODO: replace with the real app icon.
+            Icon = LoadTrayIcon(),
             ContextMenuStrip = menu,
             Visible = true,
         };
