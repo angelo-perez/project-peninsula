@@ -118,7 +118,18 @@ session Windows calls current. Core owns the shape (`MediaState`, `MediaBridge`)
 - SMTC raises several events per change on thread-pool threads, so they are coalesced into one refresh (80 ms).
 - Position is a snapshot at `LastUpdatedTime`; the service advances it to now, and the UI keeps counting with a
   timer that only runs while playing. No polling in the host.
-- Cover art is read once per track and sent as a `data:` URL (capped at 1.5 MB). It stays on the machine.
+- Cover art is sent as a `data:` URL (capped at 1.5 MB). It stays on the machine. Players publish the title first
+  and the real cover a moment later (or a placeholder first), so reading it once when the title changes kept the
+  previous track's art or a placeholder, and the accent (taken from the cover) stayed grey. `ArtworkTracker` (Core)
+  is now fed every read and replaces the cover whenever the image really changes, even under the same track
+  (compared by a SHA-256 fingerprint). The Windows service reads the thumbnail again on every
+  `MediaPropertiesChanged` (not on the frequent playback and timeline events) and after each track change at
+  0.4, 1.2, 3 and 6 seconds (`ArtworkTracker.RetryDelays`). With `PENINSULA_DEBUG_MEDIA=1` it appends one line per
+  read (player, track, size, type, fingerprint, delay; never the image) to `%TEMP%\peninsula-media.log` to see how
+  a player publishes covers. The image type in the `data:` URL comes from the file's own header bytes
+  (`ArtworkImage.MediaType`), because players report it badly: LastWave says `image/jpeg,image/jpe,image/jpg`, and
+  the commas ended the URL's header so the page could not decode the picture (no disc image, grey accent). If a player only ever returns an icon, the next step is a placeholder heuristic (tiny
+  image or the same image for several tracks) so the disc shows the note icon instead.
 - Without a platform service Core uses `NullMediaSessionService`, so the channels always answer.
 - **Seek, shuffle, repeat.** `MediaState` says what the source supports (`CanSeek`, `Shuffle` and `Repeat` are
   null when absent), and the UI only draws controls for those. Seeking is a draggable, keyboard-accessible

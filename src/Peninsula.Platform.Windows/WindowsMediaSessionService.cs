@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Peninsula.Core.Media;
 using Peninsula.Core.Platform;
@@ -29,8 +30,11 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
     private string? _pinnedId;
     private CancellationTokenSource? _pendingRefresh;
     private MediaState? _current;
+    private readonly ArtworkTracker _artwork = new();
     private string? _artworkKey;
-    private string? _artworkUrl;
+    private int _artworkDirty;
+    private long _trackChangedAt;
+    private CancellationTokenSource? _artworkRetries;
     private bool _disposed;
 
     public MediaState? Current => Volatile.Read(ref _current);
@@ -109,6 +113,9 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
             _pendingRefresh?.Cancel();
             _pendingRefresh?.Dispose();
             _pendingRefresh = null;
+            _artworkRetries?.Cancel();
+            _artworkRetries?.Dispose();
+            _artworkRetries = null;
         }
 
         if (_manager is not null)
@@ -209,7 +216,7 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
 
             if (chosen is not null)
             {
-                chosen.MediaPropertiesChanged += OnSessionChanged;
+                chosen.MediaPropertiesChanged += OnMediaPropertiesChanged;
                 chosen.PlaybackInfoChanged += OnSessionChanged;
                 chosen.TimelinePropertiesChanged += OnSessionChanged;
             }
@@ -227,13 +234,68 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
 
         if (old is not null)
         {
-            old.MediaPropertiesChanged -= OnSessionChanged;
+            old.MediaPropertiesChanged -= OnMediaPropertiesChanged;
             old.PlaybackInfoChanged -= OnSessionChanged;
             old.TimelinePropertiesChanged -= OnSessionChanged;
         }
     }
 
     private void OnSessionChanged(GlobalSystemMediaTransportControlsSession sender, object args) => ScheduleRefresh();
+
+    /// <summary>
+    /// The title, artist or cover changed. The cover often arrives after the title (or replaces a placeholder), so
+    /// this is the one kind of event that makes the next refresh read the thumbnail again. Playback and timeline
+    /// events, which come several times a second, do not.
+    /// </summary>
+    private void OnMediaPropertiesChanged(GlobalSystemMediaTransportControlsSession sender, object args)
+    {
+        Volatile.Write(ref _artworkDirty, 1);
+        ScheduleRefresh();
+    }
+
+    /// <summary>
+    /// After a track change, look at the cover again a few times: players usually publish the real image within
+    /// a couple of seconds, sometimes without raising another event. A newer track cancels these.
+    /// </summary>
+    private void StartArtworkRetries()
+    {
+        CancellationToken token;
+        lock (_sync)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _artworkRetries?.Cancel();
+            _artworkRetries?.Dispose();
+            _artworkRetries = new CancellationTokenSource();
+            token = _artworkRetries.Token;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var waited = TimeSpan.Zero;
+                foreach (var delay in ArtworkTracker.RetryDelays)
+                {
+                    await Task.Delay(delay - waited, token).ConfigureAwait(false);
+                    waited = delay;
+                    Volatile.Write(ref _artworkDirty, 1);
+                    ScheduleRefresh();
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // The track changed again, or we are shutting down.
+            }
+            catch (ObjectDisposedException)
+            {
+                // Disposed while waiting.
+            }
+        });
+    }
 
     /// <summary>Several events usually arrive together (track change, status, timeline): refresh once.</summary>
     private void ScheduleRefresh()
@@ -326,10 +388,21 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
             var id = session.SourceAppUserModelId;
             var app = SourceAppName.Friendly(id);
             var key = $"{app}|{properties.Artist}|{properties.Title}";
-            if (key != _artworkKey)
+            // Read the cover when the track changes, and again whenever the player says its properties changed or a
+            // retry is due: the real cover often arrives after the title (see ArtworkTracker).
+            var newTrack = key != _artworkKey;
+            if (newTrack || Interlocked.Exchange(ref _artworkDirty, 0) == 1)
             {
-                _artworkUrl = await ReadArtworkAsync(properties.Thumbnail).ConfigureAwait(false);
-                _artworkKey = key;
+                var image = await ReadArtworkAsync(properties.Thumbnail).ConfigureAwait(false);
+                var changed = _artwork.Apply(key, image);
+                if (newTrack)
+                {
+                    _artworkKey = key;
+                    _trackChangedAt = Stopwatch.GetTimestamp();
+                    StartArtworkRetries();
+                }
+
+                LogArtwork(app, key, image, changed, newTrack);
             }
 
             var controls = playback.Controls;
@@ -340,7 +413,7 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
                 isPlaying,
                 position,
                 duration,
-                _artworkUrl,
+                _artwork.Url,
                 controls.IsNextEnabled,
                 controls.IsPreviousEnabled,
                 CanSeek: controls.IsPlaybackPositionEnabled && duration > TimeSpan.Zero,
@@ -399,7 +472,35 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
         _ => RepeatMode.None,
     };
 
-    private static async Task<string?> ReadArtworkAsync(IRandomAccessStreamReference? thumbnail)
+    private static readonly bool LogToFile = Environment.GetEnvironmentVariable("PENINSULA_DEBUG_MEDIA") == "1";
+
+    /// <summary>
+    /// One line per cover read: which player and track, what came back and how long after the track changed.
+    /// Never the image. Goes to the debugger output, and, only when PENINSULA_DEBUG_MEDIA=1 is set, to
+    /// %TEMP%\peninsula-media.log (local only), to see how a player publishes its covers.
+    /// </summary>
+    private void LogArtwork(string? app, string key, ArtworkImage? image, bool changed, bool newTrack)
+    {
+        var sinceChange = Stopwatch.GetElapsedTime(_trackChangedAt).TotalMilliseconds;
+        var what = image is null ? "none" : $"{image.Bytes.Length} bytes {image.ContentType ?? "?"} #{image.Fingerprint()[..8]}";
+        var line = $"{DateTime.Now:HH:mm:ss.fff} {app} | {key} | {(newTrack ? "new track" : $"+{sinceChange:0} ms")} | {what} | {(changed ? "SHOWN" : "same")}";
+        Debug.WriteLine($"Cover: {line}");
+        if (!LogToFile)
+        {
+            return;
+        }
+
+        try
+        {
+            File.AppendAllText(Path.Combine(Path.GetTempPath(), "peninsula-media.log"), line + Environment.NewLine);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Debug.WriteLine($"Could not write the media log: {ex.Message}");
+        }
+    }
+
+    private static async Task<ArtworkImage?> ReadArtworkAsync(IRandomAccessStreamReference? thumbnail)
     {
         if (thumbnail is null)
         {
@@ -419,8 +520,7 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
             var bytes = new byte[stream.Size];
             reader.ReadBytes(bytes);
 
-            var type = string.IsNullOrEmpty(stream.ContentType) ? "image/png" : stream.ContentType;
-            return $"data:{type};base64,{Convert.ToBase64String(bytes)}";
+            return new ArtworkImage(bytes, stream.ContentType);
         }
         catch (Exception ex) when (ex is InvalidOperationException or COMException
                                        or IOException or UnauthorizedAccessException)

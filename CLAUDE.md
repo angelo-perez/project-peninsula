@@ -27,13 +27,14 @@ Read `docs/ARCHITECTURE.md` (decisions, bridge channels, risks) and `docs/ROADMA
 
 ## Current state
 
-- Everything builds on Windows: `dotnet build` has 0 errors and one warning (CA1001 in `App`), 162 .NET tests and 187 UI tests pass.
+- Everything builds on Windows: `dotnet build` has 0 errors and one warning (CA1001 in `App`), 186 .NET tests and 187 UI tests pass.
 - The island runs: transparent glass pill with the Clock widget. It is click-through; **middle click** on it expands or collapses it, a click elsewhere dismisses it, `Win+Alt+P` (setting `toggleHotkey`) or the tray item hides and shows it. See ARCHITECTURE.md ADR-7.
 - Widgets: Clock and Now Playing (SMTC, ADR-8). While media plays, the compact pill becomes a spinning-disc player and the clock pill returns when idle (ADR-9). Design work without the host: `npm run dev`, then `__peninsulaMock.emit(...)` in the browser console. Settings persist to `%APPDATA%\Peninsula\settings.json` but have no UI; an existing settings file will not list new widgets until `enabledWidgets` is edited.
 - The player pill's visualizer listens to system audio (WASAPI loopback via NAudio, ADR-10, setting `audioVisualizer`); it only runs while the pill is visible and playing. It is drawn on a canvas in one of six looks (setting `visualizerStyle`, default `framed`; `visualizer.ts`); `visualizerSensitivity` (0.5 to 2, default 1) tunes how hard it reacts (also a slider in the picker), chosen from a strip of previews opened by the waveform button in the expanded player. Settings written from the UI go through `patchSettings` (`settingsWriter.ts`).
 - Pomodoro widget (ADR-11, ADR-12): the timer lives in Core (`PomodoroTimer`), the host plays a synthesised chime (`WindowsAlertSound`), the UI mirrors it (`pomodoroStore.ts`). Settings `pomodoro` and `compactWidgets`; with music and timer both showing, the timer is a small satellite pill beside the player pill, and the pins in the expanded panel choose what may take the compact pill. Browser mock: `__peninsulaMock.request('pomodoro.configure', { workMinutes: 0.1, breakMinutes: 0.1 })` makes a cycle last seconds.
 - Settings files carry `settingsVersion`; a file without one gets later widgets appended once (`AppSettings.MigratedFrom`, `WidgetDescriptor.Since`). Bump `CurrentVersion` and give a new widget the right `Since` when adding one.
 - Written but not yet confirmed by hand on Windows: Now Playing (including the compact player pill, audio-reactive ring, and CPU cost while playing), the Pomodoro chime and the split island, autostart, fullscreen tucking, the hotkey and mouse hook.
+- Cover art is re-read on property changes and after a track change (ADR-8, `ArtworkTracker`). To debug a player's covers set `PENINSULA_DEBUG_MEDIA=1` and read `%TEMP%\peninsula-media.log`.
 - Quit other overlay apps (Navisle) when testing: they sit in the same spot and catch the clicks.
 - `Directory.Packages.props` has a floating `Microsoft.Web.WebView2` version; pin it.
 - `TreatWarningsAsErrors` is off in the two Windows projects (one CA1001 warning left in `App`); fix it and remove that line.
