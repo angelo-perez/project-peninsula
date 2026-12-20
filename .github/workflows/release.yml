@@ -4,6 +4,10 @@ name: Release
 #   git tag v0.3.0
 #   git push origin v0.3.0
 # A tag with a suffix (v0.3.0-beta.1) is published as a pre-release.
+#
+# Code signing (docs/SIGNING.md): once the repository variable SIGNPATH_ORGANIZATION_ID and the secret
+# SIGNPATH_API_TOKEN exist, Peninsula.exe and the installer are signed through SignPath before they are released.
+# Without them the steps are skipped and the files are released unsigned.
 
 on:
   push:
@@ -56,6 +60,32 @@ jobs:
           -p:FileVersion=${{ steps.version.outputs.fileversion }}.0
           -o publish/win-x64
 
+      - name: Upload the unsigned app for signing
+        if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        id: unsigned-app
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-app
+          path: publish/win-x64/Peninsula.exe
+
+      - name: Sign the app with SignPath
+        if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: peninsula
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: app
+          github-artifact-id: ${{ steps.unsigned-app.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed/app
+
+      - name: Use the signed app
+        if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        shell: pwsh
+        run: Copy-Item signed\app\Peninsula.exe publish\win-x64\Peninsula.exe -Force
+
       - name: Install Inno Setup if the runner lacks it
         shell: pwsh
         run: |
@@ -68,6 +98,32 @@ jobs:
         run: |
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=${{ steps.version.outputs.fileversion }}" installer\Peninsula.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+
+      - name: Upload the unsigned installer for signing
+        if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        id: unsigned-installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-installer
+          path: publish/Peninsula-Setup-*-win-x64.exe
+
+      - name: Sign the installer with SignPath
+        if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: peninsula
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.unsigned-installer.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed/installer
+
+      - name: Use the signed installer
+        if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        shell: pwsh
+        run: Copy-Item signed\installer\Peninsula-Setup-*-win-x64.exe publish\ -Force
 
       - name: Zip the portable build
         shell: pwsh

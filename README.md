@@ -226,5 +226,17 @@ own features and polish. It is an independent implementation: no Navisle code, a
 
 ## License
 
-No license has been chosen yet, which means all rights are reserved for now. This section will be updated
-when one is added.
+Peninsula is released under the [MIT License](LICENSE).
+
+## Code signing policy
+
+Free code signing is provided by [SignPath.io](https://signpath.io), with a certificate from the
+[SignPath Foundation](https://signpath.org). Release files are built from this repository by GitHub Actions
+(`.github/workflows/release.yml`) and signed only for tagged releases that the maintainer approves.
+
+- Maintainer, committer and approver: [Angelo Perez](https://github.com/angelo-perez).
+- Privacy: Peninsula does not send data anywhere. It has no account and no telemetry; everything it stores stays in
+  `%APPDATA%\Peninsula` on your PC. See [ARCHITECTURE.md](docs/ARCHITECTURE.md) (ADR-6).
+
+Until the signing is set up, releases are unsigned and Windows SmartScreen may warn about an unknown publisher.
+See [docs/SIGNING.md](docs/SIGNING.md).
