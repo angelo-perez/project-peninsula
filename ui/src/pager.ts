@@ -10,6 +10,8 @@ export const WHEEL_COOLDOWN_MS = 380;
 
 /** The id of the Settings page, which is not a widget. */
 export const SETTINGS_PAGE = 'settings';
+/** The id of the Updates page, after Settings. */
+export const UPDATES_PAGE = 'updates';
 
 /** Keeps a page number inside the pages that exist. */
 export function clampPage(index: number, count: number): number {

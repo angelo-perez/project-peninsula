@@ -28,7 +28,8 @@ Legend: ✅ done, 🔨 scaffolded, ⬜ not started, 💡 idea to decide on
 | Start with Windows | `IAutostartService` | 🔨 |
 | Developer/AI-assistant widget | to design | ⬜ |
 | Settings screen (enable, disable, reorder widgets) | UI | 🔨 built as the last page of the island (tray "Settings..." or the gear dot): widgets on/off and order, applied live; awaiting hands-on check. Hotkey recorder (needs keyboard focus in the island), startup/fullscreen/visualizer toggles and timer options ⬜ |
-| Installer and updates (MSIX or similar) | packaging | ⬜ |
+| Installer (Inno Setup, per user) | packaging | ✅ |
+| In-app updates from GitHub Releases (opt-in, checksum, signature once signed) | packaging | 🔨 built (ADR-14), awaiting a hands-on update between two real releases |
 | Performance budget: under 0.1% CPU idle, under 70 MB memory | measurement script in CI or a doc | ⬜ |
 
 ## Milestone 2: Your improvements
