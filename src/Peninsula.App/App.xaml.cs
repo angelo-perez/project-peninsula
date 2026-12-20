@@ -18,6 +18,7 @@ public partial class App : Application
     private WindowsHotkeyService? _hotkey;
     private WindowsMediaSessionService? _media;
     private WindowsSpectrumSource? _spectrum;
+    private WindowsUpdatePlatform? _updates;
     private PeninsulaApp? _core;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -42,10 +43,13 @@ public partial class App : Application
 
         _media = new WindowsMediaSessionService();
         _spectrum = new WindowsSpectrumSource();
-        var core = new PeninsulaApp(_settings, new WindowsAutostartService(), _media, _spectrum, new WindowsAlertSound());
+        _updates = new WindowsUpdatePlatform(() => Dispatcher.BeginInvoke(() => Shutdown()));
+        var core = new PeninsulaApp(
+            _settings, new WindowsAutostartService(), _media, _spectrum, new WindowsAlertSound(), _updates);
         _core = core;
         _window = new MainWindow(core, _fullscreen);
         _window.Show();
+        _core.Updates.Start(); // checks only if the user turned update checks on
         _ = StartMediaAsync();
 
         // The hook must be installed on this (UI) thread: it needs this thread's message loop.
@@ -64,6 +68,8 @@ public partial class App : Application
         _mouse?.Dispose();
         _core?.Spectrum.Dispose();
         _core?.Pomodoro.Dispose();
+        _core?.Updates.Dispose();
+        _updates?.Dispose();
         _spectrum?.Dispose();
         _media?.Dispose();
         _tray?.Dispose();
@@ -134,6 +140,7 @@ public partial class App : Application
         var menu = new System.Windows.Forms.ContextMenuStrip();
         menu.Items.Add("Hide / Show island", image: null, (_, _) => _window?.ToggleVisibility());
         menu.Items.Add("Settings...", image: null, (_, _) => _window?.ShowSettings());
+        menu.Items.Add("Check for updates...", image: null, (_, _) => _window?.ShowUpdates());
         menu.Items.Add("Quit Peninsula", image: null, (_, _) => Shutdown());
 
         _tray = new System.Windows.Forms.NotifyIcon

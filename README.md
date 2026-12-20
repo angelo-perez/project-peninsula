@@ -80,8 +80,9 @@ else is still edited in `%APPDATA%\Peninsula\settings.json`, which holds all the
 
 ## Privacy
 
-Everything is local: no account, no telemetry, no network calls. Cover art is read from Windows and shown,
-never uploaded. Anything that needs the network in the future (for example a weather widget) must be
+Everything is local: no account, no telemetry. Cover art is read from Windows and shown, never uploaded. The one
+thing that can use the network is the update check, and it is **off until you turn it on** (see
+[Updating](#updating)). Anything else that needs the network in the future (for example a weather widget) must be
 opt-in and documented first.
 
 **Listening to system audio.** The visualizer in the player pill follows the sound your speakers are
@@ -123,6 +124,19 @@ attach them to a new release.
 
 The installer is not code-signed, so Windows SmartScreen may say "unknown publisher". Choose **More info**,
 then **Run anyway**.
+
+### Updating
+
+Peninsula can update itself, but only if you ask. In the island, scroll to the **Updates** page (the arrow dot, or
+tray icon, *Check for updates...*). Turn on **Check for updates once a day**, or press **Check now**. When a newer
+release exists, **Install and restart** downloads it from this repository's GitHub Releases, checks it, runs the
+installer silently and starts the new version; your settings stay as they are.
+
+What the check sends: one request to `api.github.com` asking for the latest release of this repository. No account,
+no identifier, no settings. Before running a download Peninsula compares its SHA-256 with the release's `SHA256SUMS`
+and, once releases are signed, also checks the digital signature. Updates
+need version 0.3.0 or later: older versions have to be reinstalled by hand once. The setting is `"checkForUpdates"`
+in `settings.json`; developer builds never check.
 
 ## Getting started
 

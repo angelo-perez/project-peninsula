@@ -56,6 +56,10 @@ defined in `BridgeMessage.cs` and mirrored in `ui/src/bridge.ts`. Channels so fa
 | `widgets.list` | request | Widgets the host knows about |
 | `settings.get` / `settings.update` | request | Read and write user settings |
 | `host.openSettings` | event | The tray's "Settings...": the island expands and lands on its Settings page |
+| `host.openUpdates` | event | The tray's "Check for updates...": the island expands and lands on its Updates page |
+| `update.getState` | request | `{ status, currentVersion, latestVersion, notesUrl, progress, message, supported, verification }` (status `idle`/`checking`/`available`/`downloading`/`installing`/`error`) |
+| `update.check` / `update.install` | request | Start a check now, or download, verify and install the available release; both answer with the state at once |
+| `update.changed` | event | The update state changed (same shape as `update.getState`) |
 | `island.setSize` | request | Resize the native window to fit the island |
 | `island.setInteractive` | request | `{ interactive }`: accept real clicks (expanded) or be click-through (compact, tucked) |
 | `media.getState` | request | Current track (no payload when nothing is playing) |
@@ -287,6 +291,34 @@ Settings page.
   (player, timer, clock), so an upgraded install looks the same. `JsonSettingsStore` migrates from the file's own
   version, not only unversioned files. From version 3 on the order is the user's and is left alone.
 - In the browser mock the settings live in `localStorage`, so a reload keeps your choices.
+
+### ADR-14: Updating from GitHub Releases, opt-in
+
+Peninsula can update itself from this repository's GitHub Releases, without a second installer technology: the release
+workflow already produces the Inno Setup installer, so the app downloads that and runs it silently. (Velopack would give
+delta updates, but it replaces Inno and the whole release flow; for a ~55 MB per-user app that was not worth it.)
+
+- **Opt-in.** The only network use in the app. `AppSettings.CheckForUpdates` is off by default; nothing contacts GitHub
+  until the user turns it on in the island's Updates page (or presses "Check now", which is an explicit request).
+  Then `UpdateService` looks at most once a day (`LastUpdateCheck`, so a restart does not repeat it), starting 30 s
+  after launch. The request is one unauthenticated `GET api.github.com/repos/<owner>/<repo>/releases/latest` with the
+  user agent `Peninsula-Updater`; no identifier or setting is sent.
+- **Core decides, the host does.** `UpdateService`, `AppVersion` (semantic-version ordering) and
+  `GitHubReleaseParser` are in Core with no OS types; `IUpdatePlatform` is the seam (HTTP, download, signature check,
+  start installer). `WindowsUpdatePlatform` implements it and only talks HTTPS to `github.com` and `api.github.com`.
+  Developer builds (version `0.0.0`, the default in `Directory.Build.props`) never check.
+- **What is accepted.** A non-draft, non-prerelease release whose tag is newer than the running version, with an asset
+  named `Peninsula-Setup-<ver>-win-x64.exe` and a `SHA256SUMS` asset, both under this repository's
+  `/releases/download/` path. The installer's SHA-256 must match `SHA256SUMS`. If the running `Peninsula.exe` has a valid
+  Authenticode signature (once code signing is on), the installer must also have one
+  (`WinVerifyTrust`), so the updater hardens itself when signing arrives. Until then only the checksum protects
+  against a damaged download, not against a compromised release.
+- **Installing.** The user presses "Install and restart". A hidden PowerShell waits for the app to exit (releasing the
+  `AppMutex`), runs Setup with `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS`, and a `[Run]` entry that
+  only applies to silent installs starts the new version. Settings in `%APPDATA%\Peninsula` are never touched.
+- **Failures are quiet.** Offline, rate limits, a bad checksum or signature all leave the app running on its current
+  version with a message on the Updates page, and the next daily check tries again.
+- **Bootstrap.** Versions before the first updater release cannot update themselves; install that one by hand.
 
 ### ADR-6: Local-only data
 

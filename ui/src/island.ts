@@ -7,12 +7,15 @@ import {
   landingPage,
   pageFromScroll,
   SETTINGS_PAGE,
+  UPDATES_PAGE,
   WHEEL_COOLDOWN_MS,
   wheelPixels,
   wheelStep,
 } from './pager';
 import { patchSettings } from './settingsWriter';
 import { renderSettingsPage } from './settings/settingsPage';
+import { renderUpdatesPage } from './settings/updatesPage';
+import { getUpdateStore } from './updates/updateStore';
 import { sameWidgets, type WidgetInfo } from './settings/widgetList';
 import { pickCompactLayout, resolveWidgets, type CompactLayout } from './widgets/registry';
 import type { Disposer, Visibility, Widget } from './widgets/types';
@@ -26,6 +29,10 @@ const PIN_ICON =
   'M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z';
 const GEAR_ICON =
   'M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z';
+
+/** A circle with a down arrow (Material "downloading"). */
+const UPDATE_ICON =
+  'M12 2C6.49 2 2 6.49 2 12s4.49 10 10 10 10-4.49 10-10S17.51 2 12 2zm0 18c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.55-13h-1.5v5.19L8.8 10.94l-1.06 1.06L12 16.26l4.26-4.26-1.06-1.06-2.25 2.25V7z';
 
 /** One page of the expanded island: a widget's, or Settings. */
 interface Page {
@@ -81,8 +88,8 @@ export class Island {
   private scrollFrame: number | undefined;
   private wheelBuildup = 0;
   private wheelLockedUntil = 0;
-  /** Set when something (the tray) asks for Settings while the island is closed: the next opening lands there. */
-  private landOnSettings = false;
+  /** Set when something (the tray) asks for a page while the island is closed: the next opening lands there. */
+  private landOn: string | undefined;
 
   /** Handed to compact views so they can pause work while the pill is not showing. */
   private readonly compactVisibility: Visibility = {
@@ -111,7 +118,8 @@ export class Island {
     this.stopListening.push(
       this.bridge.on('host.toggleRequested', () => this.toggle()),
       this.bridge.on('host.dismissRequested', () => this.dismiss()),
-      this.bridge.on('host.openSettings', () => this.openSettings()),
+      this.bridge.on('host.openSettings', () => this.openPage(SETTINGS_PAGE)),
+      this.bridge.on('host.openUpdates', () => this.openPage(UPDATES_PAGE)),
       this.bridge.on('host.fullscreenChanged', (payload) => {
         this.fullscreen = (payload as { active?: boolean } | undefined)?.active === true;
         void this.go(this.restingState());
@@ -145,13 +153,13 @@ export class Island {
     this.observeCompactWidgets();
   }
 
-  /** Opens the island on its Settings page (the tray's "Settings..."), or goes there if it is already open. */
-  private openSettings(): void {
+  /** Opens the island on one of its pages (the tray's "Settings..." and "Check for updates..."), or goes there if it is open. */
+  private openPage(id: string): void {
     if (this.state === 'expanded') {
-      this.goToPage(this.pages.length - 1);
+      this.goToPage(this.pages.findIndex((page) => page.id === id));
       return;
     }
-    this.landOnSettings = true;
+    this.landOn = id;
     void this.go('expanded');
   }
 
@@ -391,6 +399,14 @@ export class Island {
     );
     this.pages.push({ id: SETTINGS_PAGE, label: 'Settings' });
 
+    const updatesPage = el('section', 'page');
+    const updatesSlot = el('div', 'widget');
+    updatesSlot.dataset.widget = UPDATES_PAGE;
+    updatesPage.append(updatesSlot);
+    pager.append(updatesPage);
+    this.expandedDisposers.push(renderUpdatesPage(updatesSlot, this.bridge));
+    this.pages.push({ id: UPDATES_PAGE, label: 'Updates' });
+
     pager.addEventListener('scroll', () => this.onPagerScroll(), { passive: true });
     pager.addEventListener('wheel', (event) => this.onWheel(event), { passive: false });
     const dots = this.createDots();
@@ -398,8 +414,8 @@ export class Island {
     this.pagerEl = pager;
 
     const ids = this.pages.map((page) => page.id);
-    const wanted = targetId !== undefined ? ids.indexOf(targetId) : this.landOnSettings ? ids.length - 1 : -1;
-    this.landOnSettings = false;
+    const wanted = ids.indexOf(targetId ?? this.landOn ?? '');
+    this.landOn = undefined;
     this.currentPage = wanted >= 0 ? wanted : landingPage(ids, this.layout.main?.id);
     pager.scrollTo({ top: this.currentPage * PAGE_HEIGHT, behavior: 'instant' });
     this.refreshDots();
@@ -411,8 +427,15 @@ export class Island {
     const dots = el('nav', 'dots');
     dots.setAttribute('aria-label', 'Pages');
     this.dotButtons = this.pages.map((page, index) => {
-      const dot = button(page.label, dots, page.id === SETTINGS_PAGE ? 'dot gear' : 'dot');
-      if (page.id === SETTINGS_PAGE) dot.append(icon(GEAR_ICON));
+      const iconPath = page.id === SETTINGS_PAGE ? GEAR_ICON : page.id === UPDATES_PAGE ? UPDATE_ICON : undefined;
+      const dot = button(page.label, dots, iconPath ? 'dot gear' : 'dot');
+      if (iconPath) dot.append(icon(iconPath));
+      if (page.id === UPDATES_PAGE) {
+        // A badge while a newer version waits, so the user notices without opening the page.
+        this.expandedDisposers.push(
+          getUpdateStore(this.bridge).subscribe((state) => dot.classList.toggle('badge', state?.status === 'available')),
+        );
+      }
       dot.addEventListener('click', () => this.goToPage(index));
       return dot;
     });

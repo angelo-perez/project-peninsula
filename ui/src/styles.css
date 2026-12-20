@@ -311,10 +311,95 @@ body {
   border-radius: 50%;
 }
 
+/* The Updates page reuses the Settings page's header and switch. */
+.upd-status {
+  min-height: 16px;
+  font-size: 13px;
+}
+
+.upd-note {
+  min-height: 14px;
+  font-size: 11px;
+  color: var(--island-muted);
+}
+
+.upd-bar {
+  height: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: rgb(255 255 255 / 0.16);
+}
+
+.upd-bar[hidden] {
+  display: none;
+}
+
+.upd-fill {
+  height: 100%;
+  background: #34c759;
+  transition: width 200ms linear;
+}
+
+.upd-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.upd-button {
+  height: 26px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 13px;
+  background: rgb(255 255 255 / 0.14);
+  color: #fff;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.upd-button.primary {
+  background: #34c759;
+  color: #04210e;
+  font-weight: 600;
+}
+
+.upd-button:hover:not(:disabled) {
+  filter: brightness(1.15);
+}
+
+.upd-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.upd-button[hidden] {
+  display: none;
+}
+
+.upd-button:focus-visible {
+  outline: 2px solid rgb(255 255 255 / 0.7);
+  outline-offset: 1px;
+}
+
+/* A dot with a small green badge while a new version is waiting. */
+.dot.badge {
+  position: relative;
+}
+
+.dot.badge::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #34c759;
+}
+
 /* Settings page: which widgets are on and in what order. */
 .set {
   display: grid;
-  row-gap: 10px;
+  row-gap: 7px;
 }
 
 .set-head {

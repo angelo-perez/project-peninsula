@@ -11,5 +11,7 @@
     <Deterministic>true</Deterministic>
     <Company>OnePHP</Company>
     <Product>Project: Peninsula</Product>
+    <!-- Builds from a developer machine; the release workflow passes -p:Version=<tag>. 0.0.0 never checks for updates. -->
+    <Version>0.0.0-dev</Version>
   </PropertyGroup>
 </Project>

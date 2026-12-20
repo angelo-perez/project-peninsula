@@ -258,6 +258,25 @@ export function createMockBridge(): MockBridge {
   };
   let mockSettings = loadSettings();
 
+
+  // Updates: a pretend GitHub with a "0.3.0" release, so the Updates page can be designed in the browser. Checking takes
+  // a moment, installing counts a download up; nothing leaves the page.
+  let updateState: Record<string, unknown> = {
+    status: 'idle',
+    currentVersion: '0.2.0',
+    latestVersion: null,
+    notesUrl: null,
+    progress: 0,
+    message: null,
+    supported: true,
+    verification: 'checksum',
+  };
+  const setUpdate = (patch: Record<string, unknown>): Record<string, unknown> => {
+    updateState = { ...updateState, ...patch };
+    emit('update.changed', updateState);
+    return updateState;
+  };
+
   const handlers: Record<string, (payload: unknown) => unknown> = {
     'app.getInfo': () => ({ name: 'Peninsula (browser mock)', version: '0.0.0-dev' }),
     'widgets.list': () => [
@@ -266,6 +285,27 @@ export function createMockBridge(): MockBridge {
       { id: 'clock', displayName: 'Clock', defaultEnabled: true, locked: true },
     ],
     'settings.get': () => ({ ...mockSettings }),
+    'update.getState': () => updateState,
+    'update.check': () => {
+      if (updateState.status === 'checking') return updateState;
+      const started = setUpdate({ status: 'checking', message: null });
+      setTimeout(() => setUpdate({ status: 'available', latestVersion: '0.3.0', notesUrl: 'https://github.com/' }), 900);
+      return started;
+    },
+    'update.install': () => {
+      if (updateState.status !== 'available') return updateState;
+      const started = setUpdate({ status: 'downloading', progress: 0 });
+      let progress = 0;
+      const timer = setInterval(() => {
+        progress = Math.min(1, progress + 0.1);
+        if (progress < 1) setUpdate({ progress });
+        else {
+          clearInterval(timer);
+          setUpdate({ status: 'installing', progress: 1 });
+        }
+      }, 250);
+      return started;
+    },
     'pomodoro.getState': () => pomoState(),
     'pomodoro.start': () =>
       pomoCommand(() => {
