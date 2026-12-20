@@ -6,6 +6,7 @@ using Peninsula.Core.Media;
 using Peninsula.Core.Platform;
 using Peninsula.Core.Pomodoro;
 using Peninsula.Core.Settings;
+using Peninsula.Core.Updates;
 using Peninsula.Core.Widgets;
 
 namespace Peninsula.Core;
@@ -19,6 +20,7 @@ public sealed class PeninsulaApp
     /// <param name="media">The platform's media session service; omitted means nothing is ever playing.</param>
     /// <param name="spectrum">The platform's audio spectrum source; omitted means the bars use a plain animation.</param>
     /// <param name="alertSound">Plays the Pomodoro chime; omitted means the timer is silent.</param>
+    /// <param name="updatePlatform">Downloads and starts updates; omitted means updates are not supported on this host.</param>
     /// <param name="timeProvider">The clock the Pomodoro timer uses; tests pass a manual one.</param>
     public PeninsulaApp(
         ISettingsStore settingsStore,
@@ -26,6 +28,7 @@ public sealed class PeninsulaApp
         IMediaSessionService? media = null,
         ISpectrumSource? spectrum = null,
         IAlertSound? alertSound = null,
+        IUpdatePlatform? updatePlatform = null,
         TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(settingsStore);
@@ -48,10 +51,15 @@ public sealed class PeninsulaApp
         SpectrumBridge.Register(Router, Spectrum, settingsStore);
         PomodoroBridge.Register(Router, Pomodoro, settingsStore);
 
+        var informational = typeof(PeninsulaApp).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        var version = AppVersion.TryParse(informational, out var parsed) ? parsed : AppVersion.Dev;
+        Updates = new UpdateService(updatePlatform, settingsStore, version, timeProvider: timeProvider);
+        UpdateBridge.Register(Router, Updates);
+
         Router.Register("app.getInfo", _ => new
         {
             name = "Peninsula",
-            version = typeof(PeninsulaApp).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0",
+            version = informational ?? "0.0.0",
         });
 
         Router.Register("widgets.list", _ => WidgetCatalog.All);
@@ -95,4 +103,10 @@ public sealed class PeninsulaApp
     /// the island is hidden.
     /// </summary>
     public PomodoroTimer Pomodoro { get; }
+
+    /// <summary>
+    /// Checks GitHub for a newer release and installs it on request. The host starts it, forwards its
+    /// <see cref="UpdateService.Changed"/> event to the UI and shows the island on the Updates page when asked.
+    /// </summary>
+    public UpdateService Updates { get; }
 }

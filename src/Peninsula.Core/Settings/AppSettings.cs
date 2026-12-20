@@ -50,6 +50,15 @@ public sealed record AppSettings
     /// <summary>Which look the visualizer has (see <see cref="VisualizerStyles"/>); unknown values fall back to the default.</summary>
     public string VisualizerStyle { get; init; } = VisualizerStyles.Default;
 
+    /// <summary>
+    /// Ask GitHub once a day whether a newer Peninsula release exists. Off by default: nothing is sent anywhere until
+    /// the user turns this on (see <c>UpdateService</c>).
+    /// </summary>
+    public bool CheckForUpdates { get; init; }
+
+    /// <summary>When the last update check finished (UTC), so a restart does not check again within a day.</summary>
+    public DateTimeOffset? LastUpdateCheck { get; init; }
+
     /// <summary>Global shortcut that hides and shows the island, for example <c>Win+Alt+P</c>.</summary>
     public string ToggleHotkey { get; init; } = HotkeyBinding.Default.ToString();
 
