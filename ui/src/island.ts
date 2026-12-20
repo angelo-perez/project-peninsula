@@ -3,11 +3,13 @@ import type { CompactPins } from './compactPins';
 import { button, icon } from './dom';
 import { PAGE_HEIGHT, SATELLITE_GAP, SIZES, TRANSITION_MS, type IslandState, type Size } from './layout';
 import {
+  canScrollFurther,
   clampPage,
   landingPage,
   pageFromScroll,
   SETTINGS_PAGE,
   UPDATES_PAGE,
+  INNER_SCROLL_HOLD_MS,
   WHEEL_COOLDOWN_MS,
   wheelPixels,
   wheelStep,
@@ -477,8 +479,16 @@ export class Island {
 
   /** One wheel gesture, one page: the movement builds up to a threshold, then a short lock swallows the momentum. */
   private onWheel(event: WheelEvent): void {
-    event.preventDefault();
     const now = performance.now();
+    // A list inside the page (marked `data-wheel-scroll`) gets the wheel first, until it reaches its end.
+    const scroller = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-wheel-scroll]') : null;
+    if (scroller && canScrollFurther(scroller, event.deltaY)) {
+      this.wheelBuildup = 0;
+      this.wheelLockedUntil = Math.max(this.wheelLockedUntil, now + INNER_SCROLL_HOLD_MS);
+      return; // no preventDefault: the browser scrolls the list
+    }
+
+    event.preventDefault();
     if (now < this.wheelLockedUntil) return;
     const { accumulated, step } = wheelStep(this.wheelBuildup, wheelPixels(event.deltaY, event.deltaMode, PAGE_HEIGHT));
     this.wheelBuildup = accumulated;

@@ -11,6 +11,8 @@ public static class WidgetCatalog
     [
         new("nowplaying", "Now Playing"),
         new("pomodoro", "Pomodoro", Since: 2),
+        // Off until the user turns it on: it records what they copy (in memory only), so it must be their choice.
+        new("clipboard", "Clipboard", DefaultEnabled: false, Since: 4),
         new("clock", "Clock", Locked: true),
     ];
 

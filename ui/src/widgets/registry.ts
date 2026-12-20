@@ -1,10 +1,11 @@
+import { clipboardWidget } from './clipboard';
 import { clockWidget } from './clock';
 import { nowPlayingWidget } from './nowplaying';
 import { pomodoroWidget } from './pomodoro';
 import type { Widget } from './types';
 
 /** Every widget the UI knows how to draw. Add new widgets here and in WidgetCatalog.cs. */
-const ALL: readonly Widget[] = [clockWidget, nowPlayingWidget, pomodoroWidget];
+const ALL: readonly Widget[] = [clockWidget, nowPlayingWidget, pomodoroWidget, clipboardWidget];
 
 /** Widgets that currently have something for the compact pill, and whether each one is an urgent alert. */
 export type ActiveCompact = ReadonlyMap<string, { urgent: boolean }>;

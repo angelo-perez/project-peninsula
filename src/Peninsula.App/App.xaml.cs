@@ -19,6 +19,7 @@ public partial class App : Application
     private WindowsMediaSessionService? _media;
     private WindowsSpectrumSource? _spectrum;
     private WindowsUpdatePlatform? _updates;
+    private WindowsClipboardSource? _clipboard;
     private PeninsulaApp? _core;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -44,12 +45,14 @@ public partial class App : Application
         _media = new WindowsMediaSessionService();
         _spectrum = new WindowsSpectrumSource();
         _updates = new WindowsUpdatePlatform(() => Dispatcher.BeginInvoke(() => Shutdown()));
+        _clipboard = new WindowsClipboardSource();
         var core = new PeninsulaApp(
-            _settings, new WindowsAutostartService(), _media, _spectrum, new WindowsAlertSound(), _updates);
+            _settings, new WindowsAutostartService(), _media, _spectrum, new WindowsAlertSound(), _updates, _clipboard);
         _core = core;
         _window = new MainWindow(core, _fullscreen);
         _window.Show();
         _core.Updates.Start(); // checks only if the user turned update checks on
+        _core.ApplyClipboardSetting(settings); // records copied text only if the user turned the Clipboard widget on
         _ = StartMediaAsync();
 
         // The hook must be installed on this (UI) thread: it needs this thread's message loop.
@@ -69,6 +72,8 @@ public partial class App : Application
         _core?.Spectrum.Dispose();
         _core?.Pomodoro.Dispose();
         _core?.Updates.Dispose();
+        _core?.Clipboard.Dispose();
+        _clipboard?.Dispose();
         _updates?.Dispose();
         _spectrum?.Dispose();
         _media?.Dispose();

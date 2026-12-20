@@ -45,6 +45,26 @@ export function wheelStep(
   return { accumulated: total, step: 0 };
 }
 
+/** How long the wheel is ignored by the pager after a list inside a page used it, so the list's momentum cannot turn the page. */
+export const INNER_SCROLL_HOLD_MS = 250;
+
+/** The scroll measurements of an element, as the DOM reports them. */
+export interface ScrollMetrics {
+  scrollTop: number;
+  scrollHeight: number;
+  clientHeight: number;
+}
+
+/**
+ * Whether a list inside a page can still move in the direction of a wheel turn (`deltaY` positive is down). When it
+ * can, the wheel scrolls the list; at its first or last row the wheel turns the page as usual.
+ */
+export function canScrollFurther(element: ScrollMetrics, deltaY: number): boolean {
+  if (deltaY < 0) return element.scrollTop > 0;
+  if (deltaY > 0) return element.scrollTop + element.clientHeight < element.scrollHeight - 1;
+  return false;
+}
+
 /**
  * The page the island opens on: the one of the widget that owns the compact pill (so what you see matches what you
  * just opened: music playing opens the player, a running timer opens the timer), else the first page.

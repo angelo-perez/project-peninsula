@@ -10,7 +10,7 @@ or the track that is playing, and expands into a richer panel when you ask it to
 way: clicks pass straight through it to the apps underneath, and everything stays on your machine.
 
 > **Status: early development.** The island, its input model, a Clock, a Now Playing widget and a Pomodoro
-> timer work. More widgets (notifications, clipboard history, volume mixer) are planned; see the
+> timer work. More widgets (notifications, volume mixer) are planned; see the
 > [roadmap](docs/ROADMAP.md). Expect rough edges and breaking changes.
 
 ## What it does today
@@ -29,6 +29,11 @@ way: clicks pass straight through it to the apps underneath, and everything stay
   Start unless you turn on auto-start. With music playing too, the timer sits in a small pill beside the
   player pill, so both show without crowding. A pin beside each widget in the expanded panel chooses what
   may take the compact pill: the music, the timer, both, or neither (then it stays the clock).
+- **Clipboard history (off by default).** Turn **Clipboard** on in Settings and Peninsula remembers the text you
+  copy, newest first. Open its page in the expanded panel and click an item to paste it into the app you were
+  using; pin items you reuse, remove one, or clear the rest. History lives in memory only and is gone when you
+  quit or turn the widget off; copies a password manager marks as sensitive are skipped (see Privacy). It cannot
+  paste into apps running as administrator.
 - **Expanded panel.** Cover art, title, artist, previous / play-pause / next, a progress bar you can click or
   drag to seek, shuffle and repeat buttons (for players that support them), a switcher when several players
   are open, and an accent colour taken from the cover, with
@@ -84,6 +89,11 @@ Everything is local: no account, no telemetry. Cover art is read from Windows an
 thing that can use the network is the update check, and it is **off until you turn it on** (see
 [Updating](#updating)). Anything else that needs the network in the future (for example a weather widget) must be
 opt-in and documented first.
+
+**Clipboard history.** Off until you enable the Clipboard widget. While it is on, Peninsula watches the clipboard for
+text and keeps the last 25 items (plus up to 10 you pin) **in memory only**: nothing is written to disk or sent
+anywhere, and quitting or switching the widget off forgets it all. Text that a password manager flags as sensitive
+(the standard Windows "exclude from history" markers) is never recorded, and neither is text over 20,000 characters.
 
 **Listening to system audio.** The visualizer in the player pill follows the sound your speakers are
 playing. To do that Peninsula listens to the default output device (WASAPI "loopback", the same mechanism

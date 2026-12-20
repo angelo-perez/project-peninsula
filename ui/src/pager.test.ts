@@ -1,5 +1,30 @@
 import { describe, expect, it } from 'vitest';
-import { clampPage, landingPage, pageFromScroll, WHEEL_THRESHOLD, wheelPixels, wheelStep } from './pager';
+import { canScrollFurther, clampPage, landingPage, pageFromScroll, WHEEL_THRESHOLD, wheelPixels, wheelStep } from './pager';
+
+describe('canScrollFurther', () => {
+  const list = (scrollTop: number) => ({ scrollTop, scrollHeight: 300, clientHeight: 100 });
+
+  it('lets a list that is in the middle scroll either way', () => {
+    expect(canScrollFurther(list(50), 20)).toBe(true);
+    expect(canScrollFurther(list(50), -20)).toBe(true);
+  });
+
+  it('hands the wheel to the pager at the top when going up, and at the bottom when going down', () => {
+    expect(canScrollFurther(list(0), -20)).toBe(false);
+    expect(canScrollFurther(list(0), 20)).toBe(true);
+    expect(canScrollFurther(list(200), 20)).toBe(false);
+    expect(canScrollFurther(list(200), -20)).toBe(true);
+  });
+
+  it('tolerates a fraction of a pixel at the bottom', () => {
+    expect(canScrollFurther({ scrollTop: 199.4, scrollHeight: 300, clientHeight: 100 }, 20)).toBe(false);
+  });
+
+  it('never claims a list that fits, or a wheel that did not move', () => {
+    expect(canScrollFurther({ scrollTop: 0, scrollHeight: 100, clientHeight: 100 }, 20)).toBe(false);
+    expect(canScrollFurther(list(50), 0)).toBe(false);
+  });
+});
 
 describe('pageFromScroll', () => {
   it('maps a scroll position to the nearest page', () => {

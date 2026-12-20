@@ -6,6 +6,7 @@ using System.Windows.Media;
 using Microsoft.Web.WebView2.Core;
 using Peninsula.Core;
 using Peninsula.Core.Bridge;
+using Peninsula.Core.Clipboard;
 using Peninsula.Core.Input;
 using Peninsula.Core.Media;
 using Peninsula.Core.Platform;
@@ -51,8 +52,10 @@ public partial class MainWindow : Window
         _core.Pomodoro.Changed += OnPomodoroChanged;
         _core.Pomodoro.Completed += OnPomodoroCompleted;
         _core.Updates.Changed += OnUpdateChanged;
+        _core.Clipboard.Changed += OnClipboardChanged;
         Closed += (_, _) =>
         {
+            _core.Clipboard.Changed -= OnClipboardChanged;
             _fullscreen.FullscreenChanged -= OnFullscreenChanged;
             _core.Media.Changed -= OnMediaChanged;
             _core.Spectrum.Frame -= OnSpectrumFrame;
@@ -62,6 +65,10 @@ public partial class MainWindow : Window
             _core.Updates.Changed -= OnUpdateChanged;
         };
     }
+
+    /// <summary>Raised on the clipboard thread (a copy) or a bridge thread (a click); the state is read and posted on the UI thread.</summary>
+    private void OnClipboardChanged(object? sender, EventArgs e) =>
+        Dispatcher.InvokeAsync(() => WebView.CoreWebView2?.PostWebMessageAsJson(ClipboardBridge.CreateChangedEvent(_core.Clipboard.State)));
 
     /// <summary>Raised by the update service on whichever thread is checking or downloading.</summary>
     private void OnUpdateChanged(object? sender, UpdateState state) =>
