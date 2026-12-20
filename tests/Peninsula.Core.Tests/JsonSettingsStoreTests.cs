@@ -213,16 +213,48 @@ public sealed class JsonSettingsStoreTests : IDisposable
     }
 
     [Fact]
-    public async Task Toggle_hotkey_defaults_round_trips_and_repairs_garbage()
+    public async Task Shortcuts_default_to_nothing_saved_and_round_trip_in_canonical_form()
     {
         using var store = new JsonSettingsStore(FilePath);
-        Assert.Equal("Win+Alt+P", (await store.LoadAsync()).ToggleHotkey);
+        Assert.Empty((await store.LoadAsync()).Shortcuts);
 
-        await store.SaveAsync(new AppSettings { ToggleHotkey = "ctrl+shift+space" });
-        Assert.Equal("Ctrl+Shift+Space", (await store.LoadAsync()).ToggleHotkey);
+        await store.SaveAsync(new AppSettings { Shortcuts = new Dictionary<string, string> { ["nextPage"] = "alt+win+j", ["toggleExpanded"] = "" } });
+
+        var loaded = await store.LoadAsync();
+        Assert.Equal("Win+Alt+J", loaded.Shortcuts["nextPage"]);
+        Assert.Equal(string.Empty, loaded.Shortcuts["toggleExpanded"]);
+    }
+
+    [Fact]
+    public async Task Shortcuts_drop_unknown_actions_garbage_and_entries_equal_to_the_default()
+    {
+        using var store = new JsonSettingsStore(FilePath);
+        Directory.CreateDirectory(_directory);
+        await File.WriteAllTextAsync(FilePath, """
+            {"shortcuts":{"ghost":"Win+Alt+J","nextPage":"banana","toggleVisibility":"win+alt+p","previousPage":""}}
+            """);
+
+        var loaded = await store.LoadAsync();
+
+        Assert.Empty(loaded.Shortcuts); // unknown, unparseable, same as the default, and unbound-by-default are all dropped
+    }
+
+    [Fact]
+    public async Task The_old_toggle_hotkey_moves_into_shortcuts_and_disappears_from_the_file()
+    {
+        using var store = new JsonSettingsStore(FilePath);
+        Directory.CreateDirectory(_directory);
+        await File.WriteAllTextAsync(FilePath, """{"settingsVersion":3,"toggleHotkey":"ctrl+alt+shift+f5"}""");
+
+        var loaded = await store.LoadAsync();
+        Assert.Null(loaded.ToggleHotkey);
+        Assert.Equal("Ctrl+Alt+Shift+F5", loaded.Shortcuts[Input.ShortcutCatalog.ToggleVisibility]);
+
+        await store.SaveAsync(loaded);
+        Assert.DoesNotContain("toggleHotkey", await File.ReadAllTextAsync(FilePath));
 
         await File.WriteAllTextAsync(FilePath, """{"toggleHotkey":"banana"}""");
-        Assert.Equal("Win+Alt+P", (await store.LoadAsync()).ToggleHotkey);
+        Assert.Empty((await store.LoadAsync()).Shortcuts); // garbage means the default again
     }
 
     [Fact]

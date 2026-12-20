@@ -45,12 +45,33 @@ way: clicks pass straight through it to the apps underneath, and everything stay
 | --- | --- |
 | **Middle-click** the pill | Expand or collapse it. The click is swallowed, so it never reaches the app behind. |
 | Click anywhere else while it is expanded | Collapse it. That click still goes to whatever you clicked. |
-| **`Win+Alt+P`** | Hide or show the island completely. Configurable (see below). |
+| **`Win+Alt+P`** | Hide or show the island completely. Configurable (see [Keyboard shortcuts](#keyboard-shortcuts)). |
+| **`Win+Alt+O`** | Expand or collapse the island (it appears first if it was hidden). Configurable. |
 | Tray icon → **Hide / Show island** or **Quit Peninsula** | Same as the shortcut, and a way out if another app already owns it. |
 
 Why middle-click and not hover or double-click? A hover target blocks what is behind it, and a double
 click would leak its first click to the app underneath. The reasoning is in
 [ADR-7](docs/ARCHITECTURE.md).
+
+### Keyboard shortcuts
+
+The **Shortcuts** page (the keyboard dot, after Settings) lists everything a shortcut can do: hide or show, expand or
+collapse, next and previous page, start or pause the timer, and "open" for each widget's page. Only hide/show and
+expand/collapse have a shortcut to begin with; the rest are yours to set. Click **Record**, then press the keys
+(Esc cancels). **×** clears a shortcut, **↺** puts the default back. The page scrolls with the wheel.
+
+A global shortcut takes its keys away from every other app, so Peninsula refuses combinations that would break
+something, and the page says why:
+
+- It must include the **Windows key** (for example `Win+Alt+K`), or all of `Ctrl+Alt+Shift` with a digit or F-key.
+  Plain `Ctrl+C`, `Alt+F4` or `Ctrl+Shift+T` are never accepted.
+- `Win` plus one key (`Win+D`, `Win+L` ...) and the combinations Windows and Game Bar already use
+  (`Win+Alt+G`, `Win+Shift+S`, `Win+Ctrl+D` ...) are refused.
+- A combination another app already owns shows "In use by another app", and the previous shortcut keeps working.
+
+Shortcuts are saved in `settings.json` as `"shortcuts": { "nextPage": "Win+Alt+J" }` (an empty text means "no shortcut").
+An older `toggleHotkey` is moved there automatically; if it is one the rules now refuse, the default comes back and a
+tray notification says so.
 
 ### Settings
 
@@ -74,7 +95,11 @@ else is still edited in `%APPDATA%\Peninsula\settings.json`, which holds all the
   "audioVisualizer": true,      // the visualizer follows the audio; false uses a plain animation (see Privacy)
   "visualizerSensitivity": 1,   // 0.5 to 2: higher reacts harder to beats, lower is calmer and fuller (also a slider in the style picker); applies the next time the pill starts listening
   "visualizerStyle": "framed",  // framed, sunburst, segments, breathing, blob or dots (also set from the expanded panel)
-  "toggleHotkey": "Win+Alt+P"   // modifiers (Win, Ctrl, Alt, Shift) + a letter, digit, F1-F24 or Space
+  "shortcuts": {                // only what you changed; modifiers (Win, Ctrl, Alt, Shift) + a letter, digit, F1-F24 or Space
+    "toggleVisibility": "Win+Alt+P",  // the defaults are listed here for reference; "" means no shortcut
+    "toggleExpanded": "Win+Alt+O",
+    "nextPage": "Win+Alt+J",          // also: previousPage, pomodoroToggle, open:<widget id> (for example open:pomodoro)
+  }
 }
 ```
 
@@ -98,6 +123,11 @@ To spot the middle click on a click-through window, Peninsula installs a low-lev
 looks at button presses, never records or stores them, and does nothing with them except decide whether
 the click is on the island. Some security tools flag any such hook; the code is in
 [`WindowsMouseHook.cs`](src/Peninsula.Platform.Windows/WindowsMouseHook.cs) if you want to check.
+
+Recording a shortcut installs a low-level keyboard hook, but only for the few seconds after you click **Record**: it ends
+on the first complete combination, Esc, or after 8 seconds. It keeps just that final combination (so it does not type
+into an app or fire another shortcut while you press it) and nothing else it sees is stored or logged. The code is in
+[`WindowsShortcutRecorder.cs`](src/Peninsula.Platform.Windows/WindowsShortcutRecorder.cs).
 
 ## Install
 
@@ -183,8 +213,10 @@ cd ui; npm run typecheck; npm test
 
 - **Clicks seem blocked at the top of the screen.** Another overlay (for example Navisle) may be sitting in
   the same spot. Quit it while you try Peninsula.
-- **`Win+Alt+P` does nothing.** Another app owns the shortcut. Peninsula shows a tray notification; change
-  `toggleHotkey` or use the tray menu.
+- **`Win+Alt+P` does nothing.** Another app owns the shortcut. Peninsula shows a tray notification; pick another one
+  on the Shortcuts page or use the tray menu.
+- **A shortcut I recorded is refused.** The page shows the reason under the header. Try `Win+Alt+<letter>`: only the
+  combinations Windows or Game Bar use are off limits.
 - **`npm` fails in PowerShell with an execution-policy error.** Use `npm.cmd`, or run from `cmd`.
 - **The island is missing a widget I expect.** Widgets added after your settings file was written are added
   once, automatically. If you turned one off on purpose it stays off; turn it back on in Settings.

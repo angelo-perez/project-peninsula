@@ -51,6 +51,8 @@ public partial class MainWindow : Window
         _core.Pomodoro.Changed += OnPomodoroChanged;
         _core.Pomodoro.Completed += OnPomodoroCompleted;
         _core.Updates.Changed += OnUpdateChanged;
+        _core.Shortcuts.Changed += OnShortcutsChanged;
+        _core.Shortcuts.ActionTriggered += (_, action) => Dispatcher.BeginInvoke(() => RunShortcut(action));
         Closed += (_, _) =>
         {
             _fullscreen.FullscreenChanged -= OnFullscreenChanged;
@@ -60,6 +62,7 @@ public partial class MainWindow : Window
             _core.Pomodoro.Changed -= OnPomodoroChanged;
             _core.Pomodoro.Completed -= OnPomodoroCompleted;
             _core.Updates.Changed -= OnUpdateChanged;
+            _core.Shortcuts.Changed -= OnShortcutsChanged;
         };
     }
 
@@ -181,24 +184,60 @@ public partial class MainWindow : Window
     /// <summary>Shows the island if it is hidden and opens it on its Settings page (the tray's "Settings...").</summary>
     public void ShowSettings()
     {
-        if (!IsVisible)
-        {
-            ToggleVisibility();
-        }
-
+        ShowIfHidden();
         PostEvent("host.openSettings");
     }
 
     /// <summary>Shows the island if it is hidden and opens it on its Updates page (the tray's "Check for updates...").</summary>
     public void ShowUpdates()
     {
+        ShowIfHidden();
+        PostEvent("host.openUpdates");
+    }
+
+    private void ShowIfHidden()
+    {
         if (!IsVisible)
         {
             ToggleVisibility();
         }
-
-        PostEvent("host.openUpdates");
     }
+
+    /// <summary>
+    /// Carries out a keyboard shortcut that needs the window. Must run on the UI thread. The timer shortcut is handled in
+    /// Core (it needs no window), so it is not listed here.
+    /// </summary>
+    public void RunShortcut(string actionId)
+    {
+        switch (actionId)
+        {
+            case ShortcutCatalog.ToggleVisibility:
+                ToggleVisibility();
+                break;
+            case ShortcutCatalog.ToggleExpanded:
+                ShowIfHidden();
+                PostEvent("host.toggleRequested");
+                break;
+            case ShortcutCatalog.NextPage:
+            case ShortcutCatalog.PreviousPage:
+                ShowIfHidden();
+                PostEvent("host.pageRequested", new { delta = actionId == ShortcutCatalog.NextPage ? 1 : -1 });
+                break;
+            default:
+                if (ShortcutCatalog.WidgetOf(actionId) is { } widgetId)
+                {
+                    ShowIfHidden();
+                    PostEvent("host.openPage", new { id = widgetId });
+                }
+
+                break;
+        }
+    }
+
+    /// <summary>Raised by the shortcut manager on whichever thread changed a shortcut; posting needs the UI thread.</summary>
+    private void OnShortcutsChanged(object? sender, EventArgs e) =>
+        Dispatcher.InvokeAsync(() => WebView.CoreWebView2?.PostWebMessageAsJson(
+            ShortcutBridge.CreateChangedEvent(_core.Shortcuts, _core.ShortcutRecorder)));
 
     private void SetClickThrough(bool clickThrough)
     {
@@ -213,6 +252,9 @@ public partial class MainWindow : Window
 
     private void PostEvent(string channel) =>
         WebView.CoreWebView2?.PostWebMessageAsJson(BridgeRouter.CreateEvent(channel));
+
+    private void PostEvent(string channel, object payload) =>
+        WebView.CoreWebView2?.PostWebMessageAsJson(BridgeRouter.CreateEvent(channel, payload));
 
     private void PositionAtTopCenter()
     {
