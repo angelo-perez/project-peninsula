@@ -10,6 +10,7 @@ using Peninsula.Core.Input;
 using Peninsula.Core.Media;
 using Peninsula.Core.Platform;
 using Peninsula.Core.Pomodoro;
+using Peninsula.Core.Updates;
 
 namespace Peninsula.App;
 
@@ -49,6 +50,7 @@ public partial class MainWindow : Window
         _core.Spectrum.AvailabilityChanged += OnSpectrumAvailabilityChanged;
         _core.Pomodoro.Changed += OnPomodoroChanged;
         _core.Pomodoro.Completed += OnPomodoroCompleted;
+        _core.Updates.Changed += OnUpdateChanged;
         Closed += (_, _) =>
         {
             _fullscreen.FullscreenChanged -= OnFullscreenChanged;
@@ -57,8 +59,13 @@ public partial class MainWindow : Window
             _core.Spectrum.AvailabilityChanged -= OnSpectrumAvailabilityChanged;
             _core.Pomodoro.Changed -= OnPomodoroChanged;
             _core.Pomodoro.Completed -= OnPomodoroCompleted;
+            _core.Updates.Changed -= OnUpdateChanged;
         };
     }
+
+    /// <summary>Raised by the update service on whichever thread is checking or downloading.</summary>
+    private void OnUpdateChanged(object? sender, UpdateState state) =>
+        Dispatcher.InvokeAsync(() => WebView.CoreWebView2?.PostWebMessageAsJson(UpdateBridge.CreateChangedEvent(state)));
 
     /// <summary>Raised on whichever thread changed the timer (a bridge request or the timer thread); posting needs the UI thread.</summary>
     private void OnPomodoroChanged(object? sender, PomodoroState state) =>
@@ -180,6 +187,17 @@ public partial class MainWindow : Window
         }
 
         PostEvent("host.openSettings");
+    }
+
+    /// <summary>Shows the island if it is hidden and opens it on its Updates page (the tray's "Check for updates...").</summary>
+    public void ShowUpdates()
+    {
+        if (!IsVisible)
+        {
+            ToggleVisibility();
+        }
+
+        PostEvent("host.openUpdates");
     }
 
     private void SetClickThrough(bool clickThrough)

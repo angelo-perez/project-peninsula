@@ -73,6 +73,15 @@ jobs:
         shell: pwsh
         run: Compress-Archive -Path publish\win-x64\* -DestinationPath "publish\Peninsula-${{ steps.version.outputs.version }}-win-x64.zip"
 
+      - name: Write the checksums the in-app updater verifies
+        shell: pwsh
+        run: |
+          Set-Location publish
+          Get-ChildItem Peninsula-Setup-*-win-x64.exe, Peninsula-*-win-x64.zip |
+            ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name } |
+            Set-Content -Path SHA256SUMS -Encoding ascii
+          Get-Content SHA256SUMS
+
       - name: Create the release
         shell: pwsh
         env:
@@ -82,4 +91,5 @@ jobs:
           if ('${{ steps.version.outputs.version }}'.Contains('-')) { $flags += '--prerelease' }
           gh release create '${{ github.ref_name }}' @flags --title 'Peninsula ${{ steps.version.outputs.version }}' --generate-notes `
             (Get-ChildItem publish\Peninsula-Setup-*-win-x64.exe).FullName `
-            "publish\Peninsula-${{ steps.version.outputs.version }}-win-x64.zip"
+            "publish\Peninsula-${{ steps.version.outputs.version }}-win-x64.zip" `
+            publish\SHA256SUMS
