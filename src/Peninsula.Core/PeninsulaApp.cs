@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text.Json;
 using Peninsula.Core.Audio;
 using Peninsula.Core.Bridge;
+using Peninsula.Core.Input;
 using Peninsula.Core.Media;
 using Peninsula.Core.Platform;
 using Peninsula.Core.Pomodoro;
@@ -21,6 +22,8 @@ public sealed class PeninsulaApp
     /// <param name="spectrum">The platform's audio spectrum source; omitted means the bars use a plain animation.</param>
     /// <param name="alertSound">Plays the Pomodoro chime; omitted means the timer is silent.</param>
     /// <param name="updatePlatform">Downloads and starts updates; omitted means updates are not supported on this host.</param>
+    /// <param name="hotkeys">Registers the global shortcuts; omitted means shortcuts are accepted but never pressed.</param>
+    /// <param name="shortcutRecorder">Lets the user pick a shortcut by pressing it; omitted means the page cannot record.</param>
     /// <param name="timeProvider">The clock the Pomodoro timer uses; tests pass a manual one.</param>
     public PeninsulaApp(
         ISettingsStore settingsStore,
@@ -29,6 +32,8 @@ public sealed class PeninsulaApp
         ISpectrumSource? spectrum = null,
         IAlertSound? alertSound = null,
         IUpdatePlatform? updatePlatform = null,
+        IHotkeyService? hotkeys = null,
+        IShortcutRecorder? shortcutRecorder = null,
         TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(settingsStore);
@@ -56,6 +61,18 @@ public sealed class PeninsulaApp
         Updates = new UpdateService(updatePlatform, settingsStore, version, timeProvider: timeProvider);
         UpdateBridge.Register(Router, Updates);
 
+        Shortcuts = new ShortcutManager(hotkeys ?? new NullHotkeyService());
+        ShortcutRecorder = shortcutRecorder ?? new NullShortcutRecorder();
+        ShortcutBridge.Register(Router, Shortcuts, ShortcutRecorder, settingsStore);
+        Shortcuts.ActionTriggered += (_, action) =>
+        {
+            // Actions that need the window (hide, expand, pages) are carried out by the host; the timer needs nothing from it.
+            if (action == ShortcutCatalog.PomodoroToggle)
+            {
+                _ = TogglePomodoroAsync(settingsStore);
+            }
+        };
+
         Router.Register("app.getInfo", _ => new
         {
             name = "Peninsula",
@@ -82,11 +99,44 @@ public sealed class PeninsulaApp
 
             autostart.SetEnabled(next.StartWithWindows);
             await settingsStore.SaveAsync(next, ct).ConfigureAwait(false);
+            Shortcuts.Apply(next.Shortcuts);
             return next;
         });
     }
 
     public BridgeRouter Router { get; }
+
+    /// <summary>
+    /// The global shortcuts. The host calls <see cref="ApplyShortcutSettings"/> at startup, carries out the actions that
+    /// need the window when <see cref="ShortcutManager.ActionTriggered"/> fires, and forwards <see cref="ShortcutManager.Changed"/>
+    /// to the UI as <c>shortcuts.changed</c>.
+    /// </summary>
+    public ShortcutManager Shortcuts { get; }
+
+    /// <summary>The recorder the Shortcuts page uses (the host reads <c>IsSupported</c> when it posts <c>shortcuts.changed</c>).</summary>
+    public IShortcutRecorder ShortcutRecorder { get; }
+
+    /// <summary>Registers the shortcuts saved in <paramref name="settings"/> (their defaults for anything not saved).</summary>
+    public void ApplyShortcutSettings(AppSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        Shortcuts.Apply(settings.Shortcuts);
+    }
+
+    /// <summary>Starts the timer, or pauses it while it runs. The saved lengths are applied first, like every timer command does.</summary>
+    private async Task TogglePomodoroAsync(ISettingsStore settingsStore)
+    {
+        var saved = await settingsStore.LoadAsync().ConfigureAwait(false);
+        Pomodoro.Configure(saved.Pomodoro);
+        if (Pomodoro.State.Status == PomodoroStatus.Running)
+        {
+            Pomodoro.Pause();
+        }
+        else
+        {
+            Pomodoro.Start();
+        }
+    }
 
     /// <summary>The host listens to <see cref="IMediaSessionService.Changed"/> and posts <c>media.changed</c> events.</summary>
     public IMediaSessionService Media { get; }

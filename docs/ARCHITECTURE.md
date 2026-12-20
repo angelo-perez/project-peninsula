@@ -57,6 +57,12 @@ defined in `BridgeMessage.cs` and mirrored in `ui/src/bridge.ts`. Channels so fa
 | `settings.get` / `settings.update` | request | Read and write user settings |
 | `host.openSettings` | event | The tray's "Settings...": the island expands and lands on its Settings page |
 | `host.openUpdates` | event | The tray's "Check for updates...": the island expands and lands on its Updates page |
+| `host.openPage` | event | `{ id }`: a shortcut asked for a widget's page; the island expands onto it (or goes there) |
+| `host.pageRequested` | event | `{ delta }` (1 or -1): a shortcut asked to turn the page; a closed island opens first |
+| `shortcuts.getState` | request | `{ canRecord, items: [{ id, name, binding, defaultBinding, status, message }] }` (status `unbound`/`active`/`refused`/`inuse`) |
+| `shortcuts.set` / `shortcuts.reset` | request | `{ id, binding }` (null clears) / `{ id }` (back to the default); answer with the new state, or an error whose text is the reason it was refused |
+| `shortcuts.record` / `shortcuts.cancelRecord` | request | Listen for the next key combination: answers `{ binding }` (none when cancelled or timed out); cancel ends a recording |
+| `shortcuts.changed` | event | A shortcut changed or stopped working (same shape as `shortcuts.getState`) |
 | `update.getState` | request | `{ status, currentVersion, latestVersion, notesUrl, progress, message, supported, verification }` (status `idle`/`checking`/`available`/`downloading`/`installing`/`error`) |
 | `update.check` / `update.install` | request | Start a check now, or download, verify and install the available release; both answer with the state at once |
 | `update.changed` | event | The update state changed (same shape as `update.getState`) |
@@ -110,9 +116,9 @@ toolbars until you close it. So the island is click-through and only a deliberat
   first click would open that app's context menu).
 - The click decisions live in Core (`IslandPointerFilter`, unit tested); the hook only supplies
   coordinates and swallows when told to.
-- **Hide/show shortcut:** `WindowsHotkeyService` registers `settings.toggleHotkey` (default `Win+Alt+P`)
-  with `RegisterHotKey` on its own message-loop thread. If another app owns it, a tray balloon says so
-  and the tray menu item "Hide / Show island" still works.
+- **Keyboard shortcuts:** hide/show (`Win+Alt+P`) is one of several global shortcuts, registered with
+  `RegisterHotKey` on `WindowsHotkeyService`'s message-loop thread; see ADR-16. If another app owns one, a tray balloon
+  says so and the tray menu item "Hide / Show island" still works.
 
 ### ADR-8: Now Playing via the system media transport controls
 
@@ -320,6 +326,53 @@ delta updates, but it replaces Inno and the whole release flow; for a ~55 MB per
   version with a message on the Updates page, and the next daily check tries again.
 - **Bootstrap.** Versions before the first updater release cannot update themselves; install that one by hand.
 
+### ADR-16: Keyboard shortcuts that cannot take your keys away
+
+A global hotkey (`RegisterHotKey`) removes its combination from **every** app, so registering `Ctrl+C` or `Alt+F4` would
+break them everywhere. The shortcuts are therefore limited by rules, not just validated for syntax.
+
+- **Actions** (`ShortcutCatalog`, stable ids kept in settings): `toggleVisibility` (default `Win+Alt+P`), `toggleExpanded`
+  (default `Win+Alt+O`), `nextPage`, `previousPage`, `pomodoroToggle`, and `open:<widgetId>` for each widget. Only the first
+  two have defaults; the rest start unbound so Peninsula takes no key without a choice.
+- **Settings.** `AppSettings.Shortcuts` maps an action id to a combination (empty text: no shortcut); only differences from
+  the defaults are saved. The old `toggleHotkey` is read once and moved into `Shortcuts["toggleVisibility"]`
+  (`Normalized()`), then disappears from the file. A combination that does not parse is dropped, so the action has its
+  default again.
+- **The rules** (`HotkeyPolicy`, unit tested as a matrix, reasons shown on the Shortcuts page):
+  1. The combination must contain the **Windows key**, or all of **Ctrl+Alt+Shift**. Plain `Ctrl+x`, `Alt+x` and
+     `Ctrl+Shift+x` belong to apps.
+  2. `Win` plus a single key is always refused: Windows owns that namespace.
+  3. `Win+Ctrl+x` and `Win+Shift+x` refuse the ones Windows uses (virtual desktops, narrator, snip, restore windows ...), plus
+     digits and Space (input language and taskbar apps); `Win+Alt+x` refuses Game Bar (`G R B`), the clock flyout (`D`),
+     `M K T` and digits (jump lists); `Win+Ctrl+Alt+Shift` refuses the Office key combinations.
+  4. `Ctrl+Alt+Shift` without Win only with a digit or F-key: `Ctrl+Alt` is AltGr on many layouts, and AltGr+Shift+letter
+     types characters.
+  5. Two actions never share a combination. A combination another app already owns fails `RegisterHotKey` and shows as
+     "In use by another app"; the previous shortcut keeps working. The tables go stale as Windows adds shortcuts, so that
+     last check is the safety net, and the tables are the one place to extend.
+- **Registering.** `IHotkeyService` takes an id per shortcut. `WindowsHotkeyService` keeps one message-loop thread that owns
+  every registration (hotkeys belong to the registering thread); register and unregister calls from other threads are queued
+  to it. A change registers the new combination under a fresh native id before releasing the old one, so a failed change
+  never leaves an action without its working shortcut. `Pressed` is raised from the thread pool, never from that thread,
+  because `ShortcutManager` holds a lock while it waits for the thread. `ShortcutManager` (Core) applies the table, reports a
+  status per action and raises `ActionTriggered`.
+- **Doing the actions.** The timer shortcut runs in Core (`Pomodoro.Start` / `Pause`). The rest need the window:
+  `MainWindow.RunShortcut` shows the island if it is hidden, then posts `host.toggleRequested`, `host.pageRequested` or
+  `host.openPage`.
+- **Recording** (`IShortcutRecorder`, `WindowsShortcutRecorder`). The island never takes keyboard focus, so a Record button
+  cannot read keys itself. Pressing it makes the host install a low-level keyboard hook (`WH_KEYBOARD_LL`) on a short-lived
+  thread: Esc, `shortcuts.cancelRecord`, the first complete combination, or 8 seconds end it. It swallows the keys it sees so
+  they neither type into an app nor fire a registered hotkey, and keeps only the final combination. The key logic is
+  `ShortcutKeyTracker` (Core, tested); after the combination is complete the hook waits (at most 1.5 s) for the held keys to
+  come up so no app sees a key-up for a key whose key-down was swallowed. Combinations Windows takes before any hook
+  (`Win+L`, `Ctrl+Alt+Del`) cannot be recorded, and the policy refuses them anyway.
+- **Startup repair.** A saved shortcut the rules now refuse (for example an old `toggleHotkey` of `Ctrl+Shift+Space`) goes back
+  to its default for actions that have one, is saved that way, and a tray balloon says so, so the island can always be shown.
+- **UI.** A Shortcuts page after Settings (keyboard dot): one row per action with key caps, Record, Clear and Reset. The
+  list scrolls with the wheel (`data-wheel-scroll`: a list that can still move takes the wheel, the pager only at its ends).
+  The browser mock has a fake recorder and a TypeScript copy of the rules; a test runs the same cases as the C# matrix.
+- **Not changed:** keys are still letters, digits, F1-F24 and Space (no arrows or punctuation).
+
 ### ADR-6: Local-only data
 
 Settings live in `%APPDATA%\Peninsula\settings.json`. There is no account and no telemetry. Anything
@@ -335,6 +388,9 @@ that would send data off the machine (for example a weather widget) must be opt-
   tools flag those. The hook only inspects button presses, never records anything, and the callback is
   tiny because Windows unhooks a callback that stays slow. Middle-clicking the island's area is claimed
   by the island (for example it cannot close a browser tab that sits under it).
+- **Keyboard hook while recording a shortcut.** Recording needs a system-wide low-level keyboard hook, which security tools
+  notice more than a mouse hook. It exists only for the few seconds after an explicit click on Record, and the code keeps
+  nothing but the final combination (`WindowsShortcutRecorder`, ADR-16).
 - **Glass look.** The island is a translucent tint, not a real blur of what is behind it: Windows
   blur-behind does not work on a layered (`AllowsTransparency`) window. A true frosted effect would
   need a different window type and is a separate spike.

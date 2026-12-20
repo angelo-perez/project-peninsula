@@ -10,7 +10,9 @@ export const WHEEL_COOLDOWN_MS = 380;
 
 /** The id of the Settings page, which is not a widget. */
 export const SETTINGS_PAGE = 'settings';
-/** The id of the Updates page, after Settings. */
+/** The id of the Shortcuts page, after Settings. */
+export const SHORTCUTS_PAGE = 'shortcuts';
+/** The id of the Updates page, after Shortcuts. */
 export const UPDATES_PAGE = 'updates';
 
 /** Keeps a page number inside the pages that exist. */
@@ -43,6 +45,16 @@ export function wheelStep(
   if (total >= threshold) return { accumulated: 0, step: 1 };
   if (total <= -threshold) return { accumulated: 0, step: -1 };
   return { accumulated: total, step: 0 };
+}
+
+/**
+ * Whether a list inside a page (marked `data-wheel-scroll`) can still move in the wheel's direction. If it can, the wheel
+ * scrolls the list; only at its first or last row does the wheel turn the page.
+ */
+export function canScrollFurther(scrollTop: number, clientHeight: number, scrollHeight: number, deltaY: number): boolean {
+  if (deltaY < 0) return scrollTop > 0;
+  if (deltaY > 0) return scrollTop + clientHeight < scrollHeight - 1;
+  return false;
 }
 
 /**
