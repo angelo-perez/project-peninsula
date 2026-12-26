@@ -435,6 +435,19 @@ The values `left` and `right` as edges are reserved for an upright pill on the s
   or work-area change, but never during a drag.
 - **Fullscreen** tucks the island only when the fullscreen app is on the island's screen.
 
+### ADR-18: The island's look is a preset
+
+The user picks a look on the Appearance page (`IslandAppearance`, setting `appearance`): **capsule** (the original), **notch**,
+joined to the top or bottom edge, or **rounded**. Presets rather than free width, height or drag handles, because the island
+takes clicks only and every widget is laid out for fixed sizes.
+
+- **The page draws it.** `data-look` on the stage, next to `data-edge`, changes corner radii and, for the notch, removes the
+  border on the joined side. The page applies its own change and saves it; there is no extra bridge channel.
+- **The host follows.** `settings.update` reaches `AppearanceService`; the window of a notch goes flush against the top or
+  bottom of the work area (`PlacementCalculator.WindowOrigin`, `flush`), keeping the side gap in corners, and the drag
+  outlines take the same shape.
+- **Not built:** curved "shoulders" like a MacBook notch, which would need the window to be wider than the pill.
+
 ### ADR-6: Local-only data
 
 Settings live in `%APPDATA%\Peninsula\settings.json`. There is no account and no telemetry. Anything

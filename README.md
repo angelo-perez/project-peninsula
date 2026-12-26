@@ -39,6 +39,8 @@ way: clicks pass straight through it to the apps underneath, and everything stay
   are open, and an accent colour taken from the cover, with
   the clock below. It works with anything that reports to Windows media controls: Spotify, browsers,
   media players.
+- **Three looks.** On the Appearance page of the expanded panel, choose **Capsule** (the default), **Notch**, joined to
+  the top or bottom screen edge, or **Rounded**, a softer box.
 - **Never in the way.** The island is click-through. Left and right clicks always reach the app behind
   it, so it cannot cover a browser tab or a toolbar.
 - **Hides over fullscreen.** It tucks into the screen edge while a fullscreen app or game runs on its screen (written,

@@ -1,3 +1,4 @@
+using Peninsula.Core.Appearance;
 using Peninsula.Core.Input;
 using Peninsula.Core.Placement;
 using Peninsula.Core.Pomodoro;
@@ -71,6 +72,9 @@ public sealed record AppSettings
     /// <summary>The screen slot the island is locked to; the default is the top middle of the primary screen.</summary>
     public IslandPlacement Placement { get; init; } = new();
 
+    /// <summary>How the island looks; the default is the capsule.</summary>
+    public IslandAppearance Appearance { get; init; } = new();
+
     /// <summary>
     /// The hide/show shortcut as older versions saved it. Only read: <see cref="Normalized"/> moves it into
     /// <see cref="Shortcuts"/> and clears it, so it disappears from the file the next time settings are saved.
@@ -93,6 +97,7 @@ public sealed record AppSettings
         Shortcuts = NormalizedShortcuts(),
         ToggleHotkey = null,
         Placement = (Placement ?? new IslandPlacement()).Normalized(),
+        Appearance = (Appearance ?? new IslandAppearance()).Normalized(),
     };
 
     private Dictionary<string, string> NormalizedShortcuts()

@@ -1,8 +1,10 @@
+import { applyAppearance, readAppearance, type Appearance } from './appearance/appearance';
 import type { Bridge } from './bridge';
 import type { CompactPins } from './compactPins';
 import { button, icon } from './dom';
 import { PAGE_HEIGHT, SATELLITE_GAP, SIZES, TRANSITION_MS, type IslandState, type Size } from './layout';
 import {
+  APPEARANCE_PAGE,
   canScrollFurther,
   clampPage,
   landingPage,
@@ -16,6 +18,7 @@ import {
 } from './pager';
 import { patchSettings } from './settingsWriter';
 import { applyPlacement } from './placement/placement';
+import { renderAppearancePage } from './settings/appearancePage';
 import { renderSettingsPage } from './settings/settingsPage';
 import { renderShortcutsPage } from './shortcuts/shortcutsPage';
 import { renderUpdatesPage } from './settings/updatesPage';
@@ -42,9 +45,14 @@ const UPDATE_ICON =
 const KEYBOARD_ICON =
   'M20 5H4c-1.1 0-1.99.9-1.99 2L2 17c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-1 2H5v-2h2v2zm0-3H5V8h2v2zm9 7H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z';
 
+/** A painter's palette (Material "palette"). */
+const PALETTE_ICON =
+  'M12 3c-4.97 0-9 4.03-9 9s4.03 9 9 9c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c2.76 0 5-2.24 5-5 0-4.42-4.03-8-9-8zm-5.5 9c-.83 0-1.5-.67-1.5-1.5S5.67 9 6.5 9 8 9.67 8 10.5 7.33 12 6.5 12zm3-4C8.67 8 8 7.33 8 6.5S8.67 5 9.5 5s1.5.67 1.5 1.5S10.33 8 9.5 8zm5 0c-.83 0-1.5-.67-1.5-1.5S13.67 5 14.5 5s1.5.67 1.5 1.5S15.33 8 14.5 8zm3 4c-.83 0-1.5-.67-1.5-1.5S16.67 9 17.5 9s1.5.67 1.5 1.5-.67 1.5-1.5 1.5z';
+
 /** The dots of the pages that are not widgets show an icon instead of a dot. */
 const ICONS: Record<string, string | undefined> = {
   [SETTINGS_PAGE]: GEAR_ICON,
+  [APPEARANCE_PAGE]: PALETTE_ICON,
   [SHORTCUTS_PAGE]: KEYBOARD_ICON,
   [UPDATES_PAGE]: UPDATE_ICON,
 };
@@ -93,6 +101,7 @@ export class Island {
   private shrinkTimer: ReturnType<typeof setTimeout> | undefined;
   private satelliteTimer: ReturnType<typeof setTimeout> | undefined;
   private fullscreen = false;
+  private appearance: Appearance = readAppearance(undefined);
   private readonly visibilityListeners = new Set<(visible: boolean) => void>();
   private compactVisible = true;
   private readonly stopWatchingPins: () => void;
@@ -177,6 +186,9 @@ export class Island {
     // The host only ever grows its window, so announce the largest size first: the window is then sized
     // once and never resizes while the pill animates (resizing a transparent window flickers).
     applyPlacement(this.stage, await this.bridge.request('placement.getState'));
+    const settings = await this.bridge.request<{ appearance?: unknown }>('settings.get');
+    this.appearance = readAppearance(settings.appearance);
+    applyAppearance(this.stage, this.appearance);
     await this.bridge.request('island.setSize', SIZES.expanded);
     await this.bridge.request('island.setSize', this.size);
     this.apply('compact');
@@ -442,6 +454,19 @@ export class Island {
     );
     this.pages.push({ id: SETTINGS_PAGE, label: 'Settings' });
 
+    const appearancePage = el('section', 'page');
+    const appearanceSlot = el('div', 'widget');
+    appearanceSlot.dataset.widget = APPEARANCE_PAGE;
+    appearancePage.append(appearanceSlot);
+    pager.append(appearancePage);
+    this.expandedDisposers.push(
+      renderAppearancePage(appearanceSlot, {
+        current: () => this.appearance,
+        change: (next) => this.changeAppearance(next),
+      }),
+    );
+    this.pages.push({ id: APPEARANCE_PAGE, label: 'Appearance' });
+
     const shortcutsPage = el('section', 'page');
     const shortcutsSlot = el('div', 'widget');
     shortcutsSlot.dataset.widget = SHORTCUTS_PAGE;
@@ -556,6 +581,13 @@ export class Island {
   private applyEnabled(ids: string[]): void {
     this.setWidgets(resolveWidgets(ids));
     void patchSettings(this.bridge, { enabledWidgets: ids });
+  }
+
+  /** The Appearance page changed how the island looks: draw it at once, then save it (which also tells the host). */
+  private changeAppearance(next: Appearance): void {
+    this.appearance = next;
+    applyAppearance(this.stage, next);
+    void patchSettings(this.bridge, { appearance: next });
   }
 
   /**

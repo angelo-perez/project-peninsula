@@ -90,6 +90,18 @@ public class PeninsulaAppTests
     }
 
     [Fact]
+    public async Task Settings_update_applies_the_look()
+    {
+        var store = new MemoryStore();
+        var app = new PeninsulaApp(store, new FakeAutostart());
+
+        await Call(app, "settings.update", """{"appearance":{"look":"notch"}}""");
+
+        Assert.Equal("notch", app.Appearance.Current.Look);
+        Assert.Equal("notch", store.Current.Appearance.Look);
+    }
+
+    [Fact]
     public async Task Settings_update_without_payload_is_an_error()
     {
         var app = new PeninsulaApp(new MemoryStore(), new FakeAutostart());

@@ -32,6 +32,18 @@ public class PlacementCalculatorTests
     }
 
     [Theory]
+    [InlineData("top", "start", 8, 0)]
+    [InlineData("top", "center", 745, 0)]
+    [InlineData("top", "end", 1482, 0)]
+    [InlineData("bottom", "start", 8, 890)]
+    [InlineData("bottom", "center", 745, 890)]
+    [InlineData("bottom", "end", 1482, 890)]
+    public void A_joined_island_touches_its_edge_and_keeps_the_side_gap(string edge, string align, int x, int y)
+    {
+        Assert.Equal((x, y), PlacementCalculator.WindowOrigin(Primary, 430, 150, At(edge, align), flush: true));
+    }
+
+    [Theory]
     [InlineData("top", "start", -3828, 12)]
     [InlineData("top", "end", -657, 12)]
     [InlineData("bottom", "center", -2243, 1863)]

@@ -1,0 +1,52 @@
+using System.Text.Json;
+using Peninsula.Core.Appearance;
+using Peninsula.Core.Bridge;
+using Peninsula.Core.Settings;
+
+namespace Peninsula.Core.Tests;
+
+public class AppearanceTests
+{
+    [Fact]
+    public void Settings_without_a_look_have_the_capsule()
+    {
+        var settings = JsonSerializer.Deserialize<AppSettings>("{}", BridgeJson.Options)!.Normalized();
+
+        Assert.Equal(IslandAppearance.Capsule, settings.Appearance.Look);
+    }
+
+    [Theory]
+    [InlineData("""{ "appearance": null }""")]
+    [InlineData("""{ "appearance": { "look": "triangle" } }""")]
+    [InlineData("""{ "appearance": { "look": null } }""")]
+    public void An_unknown_look_is_repaired(string json)
+    {
+        var settings = JsonSerializer.Deserialize<AppSettings>(json, BridgeJson.Options)!.Normalized();
+
+        Assert.Equal(IslandAppearance.Capsule, settings.Appearance.Look);
+    }
+
+    [Theory]
+    [InlineData("capsule", false)]
+    [InlineData("notch", true)]
+    [InlineData("rounded", false)]
+    public void Only_the_notch_joins_the_screen_edge(string look, bool joins)
+    {
+        Assert.Equal(joins, new IslandAppearance { Look = look }.JoinsEdge());
+    }
+
+    [Fact]
+    public void The_service_reports_only_real_changes()
+    {
+        var service = new AppearanceService();
+        var changes = 0;
+        service.Changed += (_, _) => changes++;
+
+        service.Apply(new IslandAppearance());
+        service.Apply(null);
+        service.Apply(new IslandAppearance { Look = IslandAppearance.Notch });
+
+        Assert.Equal(1, changes);
+        Assert.Equal(IslandAppearance.Notch, service.Current.Look);
+    }
+}

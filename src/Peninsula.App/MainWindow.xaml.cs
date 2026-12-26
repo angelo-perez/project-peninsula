@@ -64,6 +64,7 @@ public partial class MainWindow : Window
             _core.Placement.RefreshMonitors();
         };
         _core.Placement.Changed += OnPlacementChanged;
+        _core.Appearance.Changed += OnAppearanceChanged;
         DpiChanged += (_, _) => Dispatcher.BeginInvoke(ApplyPlacement);
 
         SourceInitialized += OnSourceInitialized;
@@ -83,6 +84,7 @@ public partial class MainWindow : Window
             StopGlide();
             _outlines.Close();
             _core.Placement.Changed -= OnPlacementChanged;
+            _core.Appearance.Changed -= OnAppearanceChanged;
             _core.Clipboard.Changed -= OnClipboardChanged;
             _fullscreen.FullscreenChanged -= OnFullscreenChanged;
             _core.Media.Changed -= OnMediaChanged;
@@ -234,7 +236,7 @@ public partial class MainWindow : Window
             _dragMonitors = _core.Placement.Monitors;
         }
 
-        if (_outlines.Show(_dragMonitors, _dragAt, _pillWidth, _pillHeight))
+        if (_outlines.Show(_dragMonitors, _dragAt, _pillWidth, _pillHeight, _core.Appearance.Current))
         {
             NativeMethods.RaiseTopmost(hwnd); // the island stays above the outlines that just appeared
         }
@@ -276,7 +278,7 @@ public partial class MainWindow : Window
 
         var (width, height) = (rect.Right - rect.Left, rect.Bottom - rect.Top);
         var from = PlacementCalculator.OriginKeeping(pill, width, height, _core.Placement.Current);
-        var to = PlacementCalculator.WindowOrigin(monitor, width, height, _core.Placement.Current);
+        var to = SlotOrigin(monitor, width, height);
 
         // The page changes the side it draws the pill on while the window shifts the other way, so the pill stays put.
         PostPlacement();
@@ -465,13 +467,20 @@ public partial class MainWindow : Window
             }
         }
 
-        var (x, y) = PlacementCalculator.WindowOrigin(
-            monitor, rect.Right - rect.Left, rect.Bottom - rect.Top, _core.Placement.Current);
+        var (x, y) = SlotOrigin(monitor, rect.Right - rect.Left, rect.Bottom - rect.Top);
         if (x != rect.Left || y != rect.Top)
         {
             NativeMethods.MoveWindow(hwnd, x, y);
         }
     }
+
+    /// <summary>Where a window of this size goes in the current slot: a notch touches the screen edge.</summary>
+    private (int X, int Y) SlotOrigin(MonitorInfo monitor, int width, int height) =>
+        PlacementCalculator.WindowOrigin(
+            monitor, width, height, _core.Placement.Current, _core.Appearance.Current.JoinsEdge());
+
+    /// <summary>The look changed (raised on any thread): the page draws it, the window may need to move.</summary>
+    private void OnAppearanceChanged(object? sender, EventArgs e) => Dispatcher.InvokeAsync(ApplyPlacement);
 
     /// <summary>The slot or the screens changed (raised on any thread): move, tell the page, and look at fullscreen again.</summary>
     private void OnPlacementChanged(object? sender, EventArgs e) =>
