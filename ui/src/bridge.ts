@@ -279,9 +279,53 @@ export function createMockBridge(): MockBridge {
     return updateState;
   };
 
+  // Clipboard history, like the host keeps it: newest first, pinned first, memory only. Capturing follows whether the
+  // widget is enabled. Try it with __peninsulaMock.request('clipboard.simulateCopy', 'some text') in the console.
+  interface MockClip {
+    id: string;
+    text: string;
+    pinned: boolean;
+    at: number;
+  }
+  let clips: MockClip[] = [
+    { id: '1', text: 'https://github.com/angelo-perez/project-peninsula', pinned: true, at: Date.now() - 2 * 86_400_000 },
+    { id: '2', text: 'npm run typecheck && npm test && npm run build', pinned: false, at: Date.now() - 120_000 },
+    { id: '3', text: 'Meeting notes\n\n- ship the clipboard widget\n- ask about SignPath', pinned: false, at: Date.now() - 3_600_000 },
+    { id: '4', text: 'const island = new Island(root, bridge, widgets, catalog);', pinned: false, at: Date.now() - 600_000 },
+    { id: '5', text: 'Win+Alt+P', pinned: false, at: Date.now() - 5 * 3_600_000 },
+    { id: '6', text: 'A longer line of copied text that will not fit on one row of the island and has to be cut with an ellipsis at the end of it', pinned: false, at: Date.now() - 30_000 },
+  ];
+  let clipSeq = clips.length;
+  const clipEnabled = (): boolean => Array.isArray(mockSettings.enabledWidgets) && (mockSettings.enabledWidgets as string[]).includes('clipboard');
+  const clipState = () => ({
+    supported: true,
+    capturing: clipEnabled(),
+    items: [...clips.filter((c) => c.pinned), ...clips.filter((c) => !c.pinned)]
+      .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.at - a.at)
+      .map((c) => ({
+        id: c.id,
+        preview: c.text.slice(0, 200),
+        length: c.text.length,
+        pinned: c.pinned,
+        capturedAt: new Date(c.at).toISOString(),
+      })),
+  });
+  const clipCommand = (apply: () => void): ReturnType<typeof clipState> => {
+    apply();
+    emit('clipboard.changed', clipState());
+    return clipState();
+  };
+  const clipId = (payload: unknown): string => String((payload as { id?: string } | undefined)?.id ?? '');
+  const clipUse = (id: string): void => {
+    const clip = clips.find((c) => c.id === id);
+    if (!clip) throw new Error(`Clipboard item '${id}' is no longer in the history.`);
+    clip.at = Date.now();
+  };
+
   const mockWidgets = [
     { id: 'nowplaying', displayName: 'Now Playing', defaultEnabled: true, locked: false },
     { id: 'pomodoro', displayName: 'Pomodoro', defaultEnabled: true, locked: false },
+    { id: 'clipboard', displayName: 'Clipboard', defaultEnabled: false, locked: false },
     { id: 'clock', displayName: 'Clock', defaultEnabled: true, locked: true },
   ];
   // Keyboard shortcuts: the page can be tried here, with a fake recorder and the host's refusal rules (shortcuts/mockHost.ts).
@@ -292,6 +336,23 @@ export function createMockBridge(): MockBridge {
     'widgets.list': () => mockWidgets,
     'placement.getState': () => ({ edge: 'top', align: 'center' }), // no slots to drag to in a browser
     ...shortcuts.handlers,
+    'clipboard.getState': () => clipState(),
+    'clipboard.copy': (payload) => clipCommand(() => clipUse(clipId(payload))),
+    'clipboard.paste': (payload) => clipCommand(() => clipUse(clipId(payload))),
+    'clipboard.pin': (payload) =>
+      clipCommand(() => {
+        const clip = clips.find((c) => c.id === clipId(payload));
+        if (clip) clip.pinned = (payload as { pinned?: boolean }).pinned === true;
+      }),
+    'clipboard.remove': (payload) => clipCommand(() => void (clips = clips.filter((c) => c.id !== clipId(payload)))),
+    'clipboard.clear': () => clipCommand(() => void (clips = clips.filter((c) => c.pinned))),
+    'clipboard.simulateCopy': (payload) =>
+      clipCommand(() => {
+        const text = String(payload ?? '');
+        const existing = clips.find((c) => c.text === text);
+        if (existing) existing.at = Date.now();
+        else clips.push({ id: String(++clipSeq), text, pinned: false, at: Date.now() });
+      }),
     'settings.get': () => ({ ...mockSettings }),
     'update.getState': () => updateState,
     'update.check': () => {
@@ -371,6 +432,8 @@ export function createMockBridge(): MockBridge {
       next.enabledWidgets = widgets.includes('clock') ? widgets : [...widgets, 'clock'];
       mockSettings = next;
       storage?.setItem(SETTINGS_KEY, JSON.stringify(next));
+      if (!clipEnabled()) clips = []; // turning the widget off forgets everything, like the host
+      emit('clipboard.changed', clipState()); // capturing follows the widget switch
       return next;
     },
     'island.setSize': () => null,

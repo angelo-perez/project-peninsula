@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text.Json;
 using Peninsula.Core.Audio;
 using Peninsula.Core.Bridge;
+using Peninsula.Core.Clipboard;
 using Peninsula.Core.Input;
 using Peninsula.Core.Placement;
 using Peninsula.Core.Media;
@@ -19,12 +20,14 @@ namespace Peninsula.Core;
 /// </summary>
 public sealed class PeninsulaApp
 {
+    private const string ClipboardWidgetId = "clipboard";
     private readonly ISettingsStore _settingsStore;
 
     /// <param name="media">The platform's media session service; omitted means nothing is ever playing.</param>
     /// <param name="spectrum">The platform's audio spectrum source; omitted means the bars use a plain animation.</param>
     /// <param name="alertSound">Plays the Pomodoro chime; omitted means the timer is silent.</param>
     /// <param name="updatePlatform">Downloads and starts updates; omitted means updates are not supported on this host.</param>
+    /// <param name="clipboard">The platform's clipboard; omitted means the Clipboard widget reports it is not supported.</param>
     /// <param name="hotkeys">Registers the global shortcuts; omitted means shortcuts are accepted but never pressed.</param>
     /// <param name="shortcutRecorder">Lets the user pick a shortcut by pressing it; omitted means the page cannot record.</param>
     /// <param name="monitors">Lists the screens for placing the island; omitted means there is nothing to choose.</param>
@@ -36,6 +39,7 @@ public sealed class PeninsulaApp
         ISpectrumSource? spectrum = null,
         IAlertSound? alertSound = null,
         IUpdatePlatform? updatePlatform = null,
+        IClipboardSource? clipboard = null,
         IHotkeyService? hotkeys = null,
         IShortcutRecorder? shortcutRecorder = null,
         IMonitorProvider? monitors = null,
@@ -65,6 +69,9 @@ public sealed class PeninsulaApp
         var version = AppVersion.TryParse(informational, out var parsed) ? parsed : AppVersion.Dev;
         Updates = new UpdateService(updatePlatform, settingsStore, version, timeProvider: timeProvider);
         UpdateBridge.Register(Router, Updates);
+
+        Clipboard = new ClipboardService(clipboard ?? new NullClipboardSource(), timeProvider);
+        ClipboardBridge.Register(Router, Clipboard);
 
         Shortcuts = new ShortcutManager(hotkeys ?? new NullHotkeyService());
         ShortcutRecorder = shortcutRecorder ?? new NullShortcutRecorder();
@@ -108,6 +115,7 @@ public sealed class PeninsulaApp
 
             autostart.SetEnabled(next.StartWithWindows);
             await settingsStore.SaveAsync(next, ct).ConfigureAwait(false);
+            Clipboard.SetCapturing(ClipboardIsEnabled(next));
             Shortcuts.Apply(next.Shortcuts);
             Placement.Apply(next.Placement);
             return next;
@@ -115,6 +123,22 @@ public sealed class PeninsulaApp
     }
 
     public BridgeRouter Router { get; }
+
+    /// <summary>
+    /// Remembers copied text (memory only) while the Clipboard widget is enabled. The host applies the saved setting
+    /// with <see cref="ApplyClipboardSetting"/> at startup and forwards <see cref="ClipboardService.Changed"/> to the UI.
+    /// </summary>
+    public ClipboardService Clipboard { get; }
+
+    /// <summary>Starts or stops recording the clipboard according to whether the widget is enabled in <paramref name="settings"/>.</summary>
+    public void ApplyClipboardSetting(AppSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        Clipboard.SetCapturing(ClipboardIsEnabled(settings));
+    }
+
+    private static bool ClipboardIsEnabled(AppSettings settings) =>
+        settings.EnabledWidgets.Contains(ClipboardWidgetId, StringComparer.Ordinal);
 
     /// <summary>
     /// The global shortcuts. The host calls <see cref="ApplyShortcutSettings"/> at startup, carries out the actions that

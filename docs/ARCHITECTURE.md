@@ -82,6 +82,11 @@ defined in `BridgeMessage.cs` and mirrored in `ui/src/bridge.ts`. Channels so fa
 | `pomodoro.configure` | request | `{ workMinutes, breakMinutes, autoStartNext, sound }` (any subset): clamp, save to settings, apply |
 | `pomodoro.changed` | event | The timer changed; same shape as `pomodoro.getState` |
 | `pomodoro.completed` | event | `{ finished, next, autoStarted }`: a period ran out (arrives just before the `changed` that follows it) |
+| `clipboard.getState` | request | `{ supported, capturing, items: [{ id, preview, length, pinned, capturedAt }] }`, pinned first then newest first; `preview` is the first 200 characters, the full text stays in the host |
+| `clipboard.copy` / `clipboard.paste` | request | `{ id }`: put the item on the clipboard; `paste` also sends Ctrl+V to the app with the focus. Both move it to the top and answer with the new state |
+| `clipboard.pin` | request | `{ id, pinned }`: pin or unpin (at most 10 pins) |
+| `clipboard.remove` / `clipboard.clear` | request | `{ id }`: drop one item; `clear` drops everything that is not pinned |
+| `clipboard.changed` | event | The history or the capturing state changed (same shape as `clipboard.getState`) |
 | `host.fullscreenChanged` | event | A fullscreen app started or stopped on the island's screen |
 | `placement.getState` | request | `{ edge, align }`: the side of its window the page draws the pill against (ADR-17) |
 | `placement.changed` | event | The island moved to another slot, or the screens changed (same shape as `placement.getState`) |
@@ -329,6 +334,33 @@ delta updates, but it replaces Inno and the whole release flow; for a ~55 MB per
 - **Failures are quiet.** Offline, rate limits, a bad checksum or signature all leave the app running on its current
   version with a message on the Updates page, and the next daily check tries again.
 - **Bootstrap.** Versions before the first updater release cannot update themselves; install that one by hand.
+
+### ADR-15: Clipboard history, memory only and off until enabled
+
+The Clipboard widget remembers copied text and pastes an item back with one click. Because it sees everything the user
+copies, it is built to remember as little as possible.
+
+- **Opt-in by being a widget.** It is in the catalog with `DefaultEnabled: false`, so a fresh install or an update never
+  starts recording on its own (`MigratedFrom` only adds default-enabled widgets, so the settings version did not change).
+  `ClipboardService.SetCapturing` follows whether `"clipboard"` is in `EnabledWidgets`: the host applies it at startup
+  (`PeninsulaApp.ApplyClipboardSetting`) and `settings.update` applies it on every change. Turning the widget off stops
+  the listener and **forgets everything**, pins included.
+- **Memory only.** `ClipboardHistory` lives in Core and is never written to disk; quitting Peninsula forgets it. It keeps
+  the newest 25 items plus up to 10 pinned ones, ignores whitespace-only text and anything over 20,000 characters, and
+  moves a repeated copy to the top instead of duplicating it. The UI only receives a 200-character preview and acts by item
+  id, so a large item is never shipped over the bridge.
+- **Platform seam.** `IClipboardSource` is raw OS access (watch, write, send paste); history rules are platform-neutral and
+  tested with a fake source. `WindowsClipboardSource` runs one thread with a message-only window and
+  `AddClipboardFormatListener`, so nothing is read while capturing is off.
+- **Secrets are skipped.** A clipboard that carries `ExcludeClipboardContentFromMonitorProcessing`, or
+  `CanIncludeInClipboardHistory` or `CanUploadToCloudClipboard` set to 0, is not recorded: password managers set these.
+  Peninsula's own writes carry a private marker format (`Peninsula.Internal`) so they do not echo back into the history.
+- **Paste.** A click writes the text to the clipboard and sends Ctrl+V with `SendInput` after about 60 ms. The island window
+  is `WS_EX_NOACTIVATE`, so the app you were using keeps the focus. Windows blocks input into elevated windows (UIPI) from a
+  normal process, so pasting into an app run as administrator does nothing; the text is still on the clipboard.
+- **Wheel.** The pager used to turn a page on every wheel event. A list inside a page marks itself `data-wheel-scroll`; the
+  island lets it scroll while it can (`canScrollFurther`) and turns the page at its first or last row.
+- Not in version 1: images and files, search (the island never has keyboard focus), keeping history across restarts.
 
 ### ADR-16: Keyboard shortcuts that cannot take your keys away
 

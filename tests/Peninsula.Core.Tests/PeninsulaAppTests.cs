@@ -44,7 +44,7 @@ public class PeninsulaAppTests
         var response = await Call(app, "widgets.list");
 
         var ids = response.Payload!.Value.EnumerateArray().Select(w => w.GetProperty("id").GetString()).ToList();
-        Assert.Equal(["nowplaying", "pomodoro", "clock"], ids);
+        Assert.Equal(["nowplaying", "pomodoro", "clipboard", "clock"], ids);
         var clock = response.Payload!.Value.EnumerateArray().Single(w => w.GetProperty("id").GetString() == "clock");
         Assert.True(clock.GetProperty("locked").GetBoolean());
     }

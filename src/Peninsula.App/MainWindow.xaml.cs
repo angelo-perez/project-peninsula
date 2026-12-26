@@ -8,6 +8,7 @@ using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 using Peninsula.Core;
 using Peninsula.Core.Bridge;
+using Peninsula.Core.Clipboard;
 using Peninsula.Core.Input;
 using Peninsula.Core.Media;
 using Peninsula.Core.Placement;
@@ -73,6 +74,7 @@ public partial class MainWindow : Window
         _core.Pomodoro.Changed += OnPomodoroChanged;
         _core.Pomodoro.Completed += OnPomodoroCompleted;
         _core.Updates.Changed += OnUpdateChanged;
+        _core.Clipboard.Changed += OnClipboardChanged;
         _core.Shortcuts.Changed += OnShortcutsChanged;
         _core.Shortcuts.ActionTriggered += (_, action) => Dispatcher.BeginInvoke(() => RunShortcut(action));
         Closed += (_, _) =>
@@ -81,6 +83,7 @@ public partial class MainWindow : Window
             StopGlide();
             _outlines.Close();
             _core.Placement.Changed -= OnPlacementChanged;
+            _core.Clipboard.Changed -= OnClipboardChanged;
             _fullscreen.FullscreenChanged -= OnFullscreenChanged;
             _core.Media.Changed -= OnMediaChanged;
             _core.Spectrum.Frame -= OnSpectrumFrame;
@@ -91,6 +94,10 @@ public partial class MainWindow : Window
             _core.Shortcuts.Changed -= OnShortcutsChanged;
         };
     }
+
+    /// <summary>Raised on the clipboard thread (a copy) or a bridge thread (a click); the state is read and posted on the UI thread.</summary>
+    private void OnClipboardChanged(object? sender, EventArgs e) =>
+        Dispatcher.InvokeAsync(() => WebView.CoreWebView2?.PostWebMessageAsJson(ClipboardBridge.CreateChangedEvent(_core.Clipboard.State)));
 
     /// <summary>Raised by the update service on whichever thread is checking or downloading.</summary>
     private void OnUpdateChanged(object? sender, UpdateState state) =>

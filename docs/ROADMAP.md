@@ -22,7 +22,7 @@ Legend: ✅ done, 🔨 scaffolded, ⬜ not started, 💡 idea to decide on
 | Focus timer (Pomodoro) | Core timer, `IAlertSound` | 🔨 built (focus/break lengths, chime and island alert, split compact island), awaiting hands-on check; the start/pause shortcut is done (ADR-16); long breaks and toast notifications ⬜ |
 | Notes scratchpad (autosave) | local file store | ⬜ |
 | Inbox (Windows notifications) | `INotificationFeed` via `UserNotificationListener` | ⬜ |
-| Clipboard history | `IClipboardHistoryService` via clipboard format listener | ⬜ |
+| Clipboard history | `IClipboardSource` via clipboard format listener (ADR-15) | 🔨 built (text, memory only, off by default, pins, click to paste), awaiting hands-on check; images, search and persistence ⬜ |
 | Per-app volume mixer | `IAudioMixerService` via Core Audio (WASAPI sessions) | ⬜ |
 | Hide over fullscreen, peek for important items | `IFullscreenMonitor` | 🔨 |
 | Start with Windows | `IAutostartService` | 🔨 |

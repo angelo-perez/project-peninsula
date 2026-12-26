@@ -110,6 +110,20 @@ describe('resolveWidgets', () => {
   });
 });
 
+describe('the clipboard widget', () => {
+  it('is known to the registry but never claims the compact pill', () => {
+    const [clipboard] = resolveWidgets(['clipboard']);
+    expect(clipboard?.id).toBe('clipboard');
+    expect(clipboard?.compact).toBeUndefined();
+    expect(pinnable(resolveWidgets(['clipboard', 'clock'])).map((w) => w.id)).toEqual([]);
+  });
+
+  it('leaves the clock on the compact pill when the clipboard is first in the order', () => {
+    const widgets = resolveWidgets(['clipboard', 'clock']);
+    expect(pickCompactLayout(widgets, active(), pinned()).main?.id).toBe('clock');
+  });
+});
+
 describe('the real widgets', () => {
   it('show the clock when nothing is playing, wherever the user put it', () => {
     for (const order of [['nowplaying', 'pomodoro', 'clock'], ['clock', 'nowplaying', 'pomodoro'], ['pomodoro', 'clock']]) {

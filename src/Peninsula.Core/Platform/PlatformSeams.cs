@@ -79,17 +79,6 @@ public interface INotificationFeed : IDisposable
     Task DismissAsync(string id, CancellationToken cancellationToken = default);
 }
 
-public sealed record ClipboardEntry(string Id, string Text, DateTimeOffset CapturedAt);
-
-public interface IClipboardHistoryService : IDisposable
-{
-    IReadOnlyList<ClipboardEntry> Entries { get; }
-
-    event EventHandler<ClipboardEntry>? Added;
-
-    void Copy(string id);
-}
-
 public sealed record AudioSession(string Id, string AppName, float Volume, bool IsMuted);
 
 public interface IAudioMixerService
