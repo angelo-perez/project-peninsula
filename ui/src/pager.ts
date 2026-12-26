@@ -10,7 +10,9 @@ export const WHEEL_COOLDOWN_MS = 380;
 
 /** The id of the Settings page, which is not a widget. */
 export const SETTINGS_PAGE = 'settings';
-/** The id of the Updates page, after Settings. */
+/** The id of the Shortcuts page, after Settings. */
+export const SHORTCUTS_PAGE = 'shortcuts';
+/** The id of the Updates page, after Shortcuts. */
 export const UPDATES_PAGE = 'updates';
 
 /** Keeps a page number inside the pages that exist. */
@@ -45,23 +47,13 @@ export function wheelStep(
   return { accumulated: total, step: 0 };
 }
 
-/** How long the wheel is ignored by the pager after a list inside a page used it, so the list's momentum cannot turn the page. */
-export const INNER_SCROLL_HOLD_MS = 250;
-
-/** The scroll measurements of an element, as the DOM reports them. */
-export interface ScrollMetrics {
-  scrollTop: number;
-  scrollHeight: number;
-  clientHeight: number;
-}
-
 /**
- * Whether a list inside a page can still move in the direction of a wheel turn (`deltaY` positive is down). When it
- * can, the wheel scrolls the list; at its first or last row the wheel turns the page as usual.
+ * Whether a list inside a page (marked `data-wheel-scroll`) can still move in the wheel's direction. If it can, the wheel
+ * scrolls the list; only at its first or last row does the wheel turn the page.
  */
-export function canScrollFurther(element: ScrollMetrics, deltaY: number): boolean {
-  if (deltaY < 0) return element.scrollTop > 0;
-  if (deltaY > 0) return element.scrollTop + element.clientHeight < element.scrollHeight - 1;
+export function canScrollFurther(scrollTop: number, clientHeight: number, scrollHeight: number, deltaY: number): boolean {
+  if (deltaY < 0) return scrollTop > 0;
+  if (deltaY > 0) return scrollTop + clientHeight < scrollHeight - 1;
   return false;
 }
 

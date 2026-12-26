@@ -71,6 +71,7 @@ body {
   transition:
     width 240ms var(--ease),
     margin-left 240ms var(--ease),
+    margin-right 240ms var(--ease),
     opacity 160ms ease-out;
 }
 
@@ -129,6 +130,42 @@ body {
   align-items: center;
   justify-content: center;
   font-variant-numeric: tabular-nums;
+}
+
+/* Where the island is locked (placement/placement.ts). The window sits flush in the screen slot, so the pill is drawn
+   against the same side of the window and grows away from it. Middle and top are the rules above. */
+.stage[data-edge='bottom'] {
+  position: fixed;
+  inset: auto 0 0 0;
+  align-items: flex-end;
+}
+
+.stage[data-align='start'] {
+  justify-content: flex-start;
+}
+
+/* Reversed so that the main pill stays in the corner and the satellite appears on its inward side. */
+.stage[data-align='end'] {
+  flex-direction: row-reverse;
+  justify-content: flex-start;
+}
+
+.stage[data-align='end'] .satellite {
+  margin-left: 0;
+  margin-right: 8px;
+}
+
+.stage[data-align='end'] .satellite[data-shown='false'] {
+  margin-right: 0;
+}
+
+/* Content stays with the edge the pill grows from, so it does not slide while the pill opens. */
+.stage[data-edge='bottom'] :is(.compact, .expanded) {
+  inset: auto auto 0 50%;
+}
+
+.stage[data-edge='bottom'] .island[data-state='tucked'] {
+  border-radius: 4px 4px 0 0;
 }
 
 /* While the island swaps which widget owns the compact pill, the old view fades out first. */
@@ -510,6 +547,130 @@ body {
 
 .set-switch:focus-visible,
 .set-move:focus-visible {
+  outline: 2px solid rgb(255 255 255 / 0.7);
+  outline-offset: 1px;
+}
+
+/* Shortcuts page: one row per action, in a list that scrolls with the wheel (data-wheel-scroll, see island.ts). */
+.sc-hint {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sc-hint.error {
+  color: #ff8a80;
+}
+
+.sc-list {
+  display: grid;
+  align-content: start;
+  max-height: 110px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 0.3) transparent;
+}
+
+.sc-row {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 6px;
+  height: 27px;
+}
+
+.sc-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sc-keys {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
+.sc-key {
+  padding: 1px 5px;
+  border-bottom: 1px solid rgb(255 255 255 / 0.28);
+  border-radius: 4px;
+  background: rgb(255 255 255 / 0.14);
+  font-size: 10px;
+  line-height: 14px;
+}
+
+.sc-keys.bad .sc-key {
+  border-bottom-color: rgb(255 69 58 / 0.7);
+  background: rgb(255 69 58 / 0.28);
+}
+
+.sc-none {
+  font-size: 11px;
+  color: var(--island-muted);
+}
+
+.sc-btn {
+  flex: none;
+  min-width: 52px;
+  height: 20px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 0.14);
+  color: #fff;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.sc-btn.rec {
+  min-width: 96px;
+  background: #ff453a;
+}
+
+.sc-btn:hover:not(:disabled) {
+  filter: brightness(1.15);
+}
+
+.sc-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.sc-icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #fff;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.sc-icon:hover:not(:disabled) {
+  background: rgb(255 255 255 / 0.14);
+}
+
+.sc-icon:disabled {
+  opacity: 0.2;
+  cursor: default;
+}
+
+.sc-btn:focus-visible,
+.sc-icon:focus-visible {
   outline: 2px solid rgb(255 255 255 / 0.7);
   outline-offset: 1px;
 }

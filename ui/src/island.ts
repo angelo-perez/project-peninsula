@@ -8,14 +8,16 @@ import {
   landingPage,
   pageFromScroll,
   SETTINGS_PAGE,
+  SHORTCUTS_PAGE,
   UPDATES_PAGE,
-  INNER_SCROLL_HOLD_MS,
   WHEEL_COOLDOWN_MS,
   wheelPixels,
   wheelStep,
 } from './pager';
 import { patchSettings } from './settingsWriter';
+import { applyPlacement } from './placement/placement';
 import { renderSettingsPage } from './settings/settingsPage';
+import { renderShortcutsPage } from './shortcuts/shortcutsPage';
 import { renderUpdatesPage } from './settings/updatesPage';
 import { getUpdateStore } from './updates/updateStore';
 import { sameWidgets, type WidgetInfo } from './settings/widgetList';
@@ -35,6 +37,20 @@ const GEAR_ICON =
 /** A circle with a down arrow (Material "downloading"). */
 const UPDATE_ICON =
   'M12 2C6.49 2 2 6.49 2 12s4.49 10 10 10 10-4.49 10-10S17.51 2 12 2zm0 18c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.55-13h-1.5v5.19L8.8 10.94l-1.06 1.06L12 16.26l4.26-4.26-1.06-1.06-2.25 2.25V7z';
+
+/** A keyboard (Material "keyboard"). */
+const KEYBOARD_ICON =
+  'M20 5H4c-1.1 0-1.99.9-1.99 2L2 17c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-1 2H5v-2h2v2zm0-3H5V8h2v2zm9 7H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z';
+
+/** The dots of the pages that are not widgets show an icon instead of a dot. */
+const ICONS: Record<string, string | undefined> = {
+  [SETTINGS_PAGE]: GEAR_ICON,
+  [SHORTCUTS_PAGE]: KEYBOARD_ICON,
+  [UPDATES_PAGE]: UPDATE_ICON,
+};
+
+/** After the list inside a page scrolled, the wheel cannot turn the page for this long, so its momentum cannot flip the page at the end. */
+const LIST_SCROLL_LOCK_MS = 250;
 
 /** One page of the expanded island: a widget's, or Settings. */
 interface Page {
@@ -92,6 +108,8 @@ export class Island {
   private wheelLockedUntil = 0;
   /** Set when something (the tray) asks for a page while the island is closed: the next opening lands there. */
   private landOn: string | undefined;
+  /** Set when a shortcut asks to turn the page while the island is closed: the next opening moves this many pages from where it lands. */
+  private landDelta = 0;
 
   /** Handed to compact views so they can pause work while the pill is not showing. */
   private readonly compactVisibility: Visibility = {
@@ -117,11 +135,22 @@ export class Island {
     this.stage.append(this.pill, this.satelliteEl);
     this.root.replaceChildren(this.stage);
 
+    this.stopListening.push(this.bridge.on('placement.changed', (payload) => applyPlacement(this.stage, payload)));
+
     this.stopListening.push(
       this.bridge.on('host.toggleRequested', () => this.toggle()),
       this.bridge.on('host.dismissRequested', () => this.dismiss()),
       this.bridge.on('host.openSettings', () => this.openPage(SETTINGS_PAGE)),
       this.bridge.on('host.openUpdates', () => this.openPage(UPDATES_PAGE)),
+      // Keyboard shortcuts (the host reads them and sends these): jump to a widget's page, or turn the page.
+      this.bridge.on('host.openPage', (payload) => {
+        const id = (payload as { id?: unknown } | undefined)?.id;
+        if (typeof id === 'string') this.openPage(id);
+      }),
+      this.bridge.on('host.pageRequested', (payload) => {
+        const delta = (payload as { delta?: unknown } | undefined)?.delta;
+        if (delta === 1 || delta === -1) this.turnPage(delta);
+      }),
       this.bridge.on('host.fullscreenChanged', (payload) => {
         this.fullscreen = (payload as { active?: boolean } | undefined)?.active === true;
         void this.go(this.restingState());
@@ -147,6 +176,7 @@ export class Island {
 
     // The host only ever grows its window, so announce the largest size first: the window is then sized
     // once and never resizes while the pill animates (resizing a transparent window flickers).
+    applyPlacement(this.stage, await this.bridge.request('placement.getState'));
     await this.bridge.request('island.setSize', SIZES.expanded);
     await this.bridge.request('island.setSize', this.size);
     this.apply('compact');
@@ -158,10 +188,21 @@ export class Island {
   /** Opens the island on one of its pages (the tray's "Settings..." and "Check for updates..."), or goes there if it is open. */
   private openPage(id: string): void {
     if (this.state === 'expanded') {
-      this.goToPage(this.pages.findIndex((page) => page.id === id));
+      const index = this.pages.findIndex((page) => page.id === id);
+      if (index >= 0) this.goToPage(index); // a widget that is switched off has no page: stay where we are
       return;
     }
     this.landOn = id;
+    void this.go('expanded');
+  }
+
+  /** The page-turning shortcuts: moves one page, opening the island first (on its usual page) if it is closed. */
+  private turnPage(delta: -1 | 1): void {
+    if (this.state === 'expanded') {
+      this.goToPage(this.currentPage + delta);
+      return;
+    }
+    this.landDelta = delta;
     void this.go('expanded');
   }
 
@@ -401,6 +442,14 @@ export class Island {
     );
     this.pages.push({ id: SETTINGS_PAGE, label: 'Settings' });
 
+    const shortcutsPage = el('section', 'page');
+    const shortcutsSlot = el('div', 'widget');
+    shortcutsSlot.dataset.widget = SHORTCUTS_PAGE;
+    shortcutsPage.append(shortcutsSlot);
+    pager.append(shortcutsPage);
+    this.expandedDisposers.push(renderShortcutsPage(shortcutsSlot, this.bridge));
+    this.pages.push({ id: SHORTCUTS_PAGE, label: 'Shortcuts' });
+
     const updatesPage = el('section', 'page');
     const updatesSlot = el('div', 'widget');
     updatesSlot.dataset.widget = UPDATES_PAGE;
@@ -419,6 +468,8 @@ export class Island {
     const wanted = ids.indexOf(targetId ?? this.landOn ?? '');
     this.landOn = undefined;
     this.currentPage = wanted >= 0 ? wanted : landingPage(ids, this.layout.main?.id);
+    this.currentPage = clampPage(this.currentPage + this.landDelta, ids.length);
+    this.landDelta = 0;
     pager.scrollTo({ top: this.currentPage * PAGE_HEIGHT, behavior: 'instant' });
     this.refreshDots();
     this.refreshPins();
@@ -429,7 +480,7 @@ export class Island {
     const dots = el('nav', 'dots');
     dots.setAttribute('aria-label', 'Pages');
     this.dotButtons = this.pages.map((page, index) => {
-      const iconPath = page.id === SETTINGS_PAGE ? GEAR_ICON : page.id === UPDATES_PAGE ? UPDATE_ICON : undefined;
+      const iconPath = ICONS[page.id];
       const dot = button(page.label, dots, iconPath ? 'dot gear' : 'dot');
       if (iconPath) dot.append(icon(iconPath));
       if (page.id === UPDATES_PAGE) {
@@ -480,12 +531,13 @@ export class Island {
   /** One wheel gesture, one page: the movement builds up to a threshold, then a short lock swallows the momentum. */
   private onWheel(event: WheelEvent): void {
     const now = performance.now();
-    // A list inside the page (marked `data-wheel-scroll`) gets the wheel first, until it reaches its end.
-    const scroller = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-wheel-scroll]') : null;
-    if (scroller && canScrollFurther(scroller, event.deltaY)) {
+
+    // A list inside the page (marked `data-wheel-scroll`) gets the wheel first, until it reaches its first or last row.
+    const list = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-wheel-scroll]') : null;
+    if (list && canScrollFurther(list.scrollTop, list.clientHeight, list.scrollHeight, event.deltaY)) {
       this.wheelBuildup = 0;
-      this.wheelLockedUntil = Math.max(this.wheelLockedUntil, now + INNER_SCROLL_HOLD_MS);
-      return; // no preventDefault: the browser scrolls the list
+      this.wheelLockedUntil = now + LIST_SCROLL_LOCK_MS;
+      return; // not prevented: the list scrolls itself
     }
 
     event.preventDefault();

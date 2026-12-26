@@ -22,6 +22,8 @@ export function renderSettingsPage(root: HTMLElement, context: SettingsPageConte
   span('set-title', head).textContent = 'Widgets';
   span('set-hint', head).textContent = 'Switch widgets on or off, and set their order.';
   const grid = div('set-grid', view);
+  // Dragging cannot be discovered by looking at the island, so it is said here.
+  span('set-hint', view).textContent = 'Hold the middle button on the island to move it.';
   root.replaceChildren(view);
 
   const draw = (): void => {

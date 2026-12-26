@@ -19,7 +19,7 @@ Legend: ✅ done, 🔨 scaffolded, ⬜ not started, 💡 idea to decide on
 | --- | --- | --- |
 | Clock + world clocks | none | 🔨 clock done, world clocks ⬜ |
 | Now Playing | `IMediaSessionService` via `GlobalSystemMediaTransportControlsSessionManager` | 🔨 built (seek, shuffle/repeat, player switcher, cover accent), awaiting hands-on check |
-| Focus timer (Pomodoro) | Core timer, `IAlertSound` | 🔨 built (focus/break lengths, chime and island alert, split compact island), awaiting hands-on check; long breaks, a start/stop hotkey and toast notifications ⬜ |
+| Focus timer (Pomodoro) | Core timer, `IAlertSound` | 🔨 built (focus/break lengths, chime and island alert, split compact island), awaiting hands-on check; the start/pause shortcut is done (ADR-16); long breaks and toast notifications ⬜ |
 | Notes scratchpad (autosave) | local file store | ⬜ |
 | Inbox (Windows notifications) | `INotificationFeed` via `UserNotificationListener` | ⬜ |
 | Clipboard history | `IClipboardSource` via clipboard format listener (ADR-15) | 🔨 built (text, memory only, off by default, pins, click to paste), awaiting hands-on check; images, search and persistence ⬜ |
@@ -27,7 +27,8 @@ Legend: ✅ done, 🔨 scaffolded, ⬜ not started, 💡 idea to decide on
 | Hide over fullscreen, peek for important items | `IFullscreenMonitor` | 🔨 |
 | Start with Windows | `IAutostartService` | 🔨 |
 | Developer/AI-assistant widget | to design | ⬜ |
-| Settings screen (enable, disable, reorder widgets) | UI | 🔨 built as the last page of the island (tray "Settings..." or the gear dot): widgets on/off and order, applied live; awaiting hands-on check. Hotkey recorder (needs keyboard focus in the island), startup/fullscreen/visualizer toggles and timer options ⬜ |
+| Settings screen (enable, disable, reorder widgets) | UI | 🔨 built as the last page of the island (tray "Settings..." or the gear dot): widgets on/off and order, applied live; awaiting hands-on check. Startup/fullscreen/visualizer toggles and timer options ⬜ |
+| Keyboard shortcuts (hide/show, expand, pages, widgets, timer) with a Shortcuts page and Record | `IHotkeyService`, `IShortcutRecorder` | 🔨 built (ADR-16: refuses combinations Windows and apps use, recorder = short-lived keyboard hook), awaiting hands-on check |
 | Installer (Inno Setup, per user) | packaging | ✅ |
 | In-app updates from GitHub Releases (opt-in, checksum, signature once signed) | packaging | 🔨 built (ADR-14), awaiting a hands-on update between two real releases |
 | Performance budget: under 0.1% CPU idle, under 70 MB memory | measurement script in CI or a doc | ⬜ |
@@ -38,7 +39,9 @@ Add your own here. Some starting points to react to:
 
 - 💡 Widget plugin system so third parties (or you) can add widgets without touching Core
 - 💡 Themes and per-widget layout; light, dark and accent-aware
-- 💡 Multi-monitor support: choose the display, or one island per display
+- 🔨 Placement: drag the island to the top or bottom of any screen, left, middle or right (ADR-17; awaiting hands-on check)
+- 💡 Upright pills on the left and right edges
+- 💡 One island per display
 - 💡 Calendar and next-meeting widget, with a join-meeting button
 - 💡 Quick actions and a command palette opened by a global hotkey
 - 💡 Notification rules: per-app filters, priority, do-not-disturb schedules

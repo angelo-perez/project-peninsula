@@ -16,6 +16,7 @@ public partial class App : Application
     private MainWindow? _window;
     private WindowsMouseHook? _mouse;
     private WindowsHotkeyService? _hotkey;
+    private WindowsShortcutRecorder? _recorder;
     private WindowsMediaSessionService? _media;
     private WindowsSpectrumSource? _spectrum;
     private WindowsUpdatePlatform? _updates;
@@ -46,8 +47,12 @@ public partial class App : Application
         _spectrum = new WindowsSpectrumSource();
         _updates = new WindowsUpdatePlatform(() => Dispatcher.BeginInvoke(() => Shutdown()));
         _clipboard = new WindowsClipboardSource();
+        _hotkey = new WindowsHotkeyService();
+        _recorder = new WindowsShortcutRecorder();
         var core = new PeninsulaApp(
-            _settings, new WindowsAutostartService(), _media, _spectrum, new WindowsAlertSound(), _updates, _clipboard);
+            _settings, new WindowsAutostartService(), _media, _spectrum, new WindowsAlertSound(), _updates,
+            _clipboard, _hotkey, _recorder, new WindowsMonitorProvider());
+        core.Placement.Apply(settings.Placement); // before the window exists, so it opens in its slot
         _core = core;
         _window = new MainWindow(core, _fullscreen);
         _window.Show();
@@ -62,11 +67,13 @@ public partial class App : Application
 
         _fullscreen.Start();
         CreateTrayIcon();
-        RegisterToggleHotkey(settings.ToggleHotkey);
+        ApplyShortcuts(settings);
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _recorder?.Dispose();
+        _core?.Shortcuts.Dispose();
         _hotkey?.Dispose();
         _mouse?.Dispose();
         _core?.Spectrum.Dispose();
@@ -99,23 +106,46 @@ public partial class App : Application
         }
     }
 
-    private void RegisterToggleHotkey(string text)
+    /// <summary>
+    /// Registers the saved shortcuts. A shortcut the safety rules now refuse (an old "toggleHotkey" such as Ctrl+Shift+Space) goes
+    /// back to its default so the island can always be shown; one that another app owns is kept and reported. The tray menu
+    /// still works either way.
+    /// </summary>
+    private void ApplyShortcuts(AppSettings settings)
     {
-        _hotkey = new WindowsHotkeyService();
-        _hotkey.Pressed += (_, _) => Dispatcher.BeginInvoke(() => _window?.ToggleVisibility());
+        var shortcuts = _core!.Shortcuts;
+        _core.ApplyShortcutSettings(settings);
 
-        if (HotkeyBinding.TryParse(text, out var binding) && _hotkey.TryRegister(binding))
+        var notes = new List<string>();
+        var reset = new List<string>();
+        foreach (var state in shortcuts.States)
         {
-            return;
+            if (state.Status == ShortcutStatus.Refused && state.DefaultBinding is not null)
+            {
+                notes.Add($"{state.Name}: {state.Binding} is not allowed ({state.Message}) so {state.DefaultBinding} is used.");
+                reset.Add(state.Id);
+            }
+            else if (state.Status == ShortcutStatus.InUse)
+            {
+                notes.Add($"{state.Name}: {state.Message}");
+            }
         }
 
-        // Another app owns the shortcut (or the setting is unusable). The tray menu still works.
-        _tray?.ShowBalloonTip(
-            6000,
-            "Peninsula",
-            $"The shortcut {text} is already in use. Use the tray icon to hide or show the island, "
-            + "or change \"toggleHotkey\" in settings.json.",
-            System.Windows.Forms.ToolTipIcon.Warning);
+        if (reset.Count > 0)
+        {
+            var kept = settings.Shortcuts.Where(pair => !reset.Contains(pair.Key)).ToDictionary(pair => pair.Key, pair => pair.Value);
+            shortcuts.Apply(kept);
+            _ = Task.Run(() => _settings!.SaveAsync(settings with { Shortcuts = kept }));
+        }
+
+        if (notes.Count > 0)
+        {
+            _tray?.ShowBalloonTip(
+                8000,
+                "Peninsula",
+                string.Join(Environment.NewLine, notes) + Environment.NewLine + "Change shortcuts on the island's Shortcuts page.",
+                System.Windows.Forms.ToolTipIcon.Warning);
+        }
     }
 
     /// <summary>The app icon from the assembly's resources (the generic application icon if it cannot be read).</summary>

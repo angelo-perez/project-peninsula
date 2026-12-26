@@ -1,31 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { canScrollFurther, clampPage, landingPage, pageFromScroll, WHEEL_THRESHOLD, wheelPixels, wheelStep } from './pager';
 
-describe('canScrollFurther', () => {
-  const list = (scrollTop: number) => ({ scrollTop, scrollHeight: 300, clientHeight: 100 });
-
-  it('lets a list that is in the middle scroll either way', () => {
-    expect(canScrollFurther(list(50), 20)).toBe(true);
-    expect(canScrollFurther(list(50), -20)).toBe(true);
-  });
-
-  it('hands the wheel to the pager at the top when going up, and at the bottom when going down', () => {
-    expect(canScrollFurther(list(0), -20)).toBe(false);
-    expect(canScrollFurther(list(0), 20)).toBe(true);
-    expect(canScrollFurther(list(200), 20)).toBe(false);
-    expect(canScrollFurther(list(200), -20)).toBe(true);
-  });
-
-  it('tolerates a fraction of a pixel at the bottom', () => {
-    expect(canScrollFurther({ scrollTop: 199.4, scrollHeight: 300, clientHeight: 100 }, 20)).toBe(false);
-  });
-
-  it('never claims a list that fits, or a wheel that did not move', () => {
-    expect(canScrollFurther({ scrollTop: 0, scrollHeight: 100, clientHeight: 100 }, 20)).toBe(false);
-    expect(canScrollFurther(list(50), 0)).toBe(false);
-  });
-});
-
 describe('pageFromScroll', () => {
   it('maps a scroll position to the nearest page', () => {
     expect(pageFromScroll(0, 150, 4)).toBe(0);
@@ -89,5 +64,25 @@ describe('landingPage', () => {
   it('opens on the first page when there is no owner or it has no page', () => {
     expect(landingPage(ids, undefined)).toBe(0);
     expect(landingPage(ids, 'ghost')).toBe(0);
+  });
+});
+
+describe('canScrollFurther', () => {
+  // A list 110 px tall with 216 px of rows.
+  it('lets the list scroll down until its last row', () => {
+    expect(canScrollFurther(0, 110, 216, 40)).toBe(true);
+    expect(canScrollFurther(104, 110, 216, 40)).toBe(true);
+    expect(canScrollFurther(105, 110, 216, 40)).toBe(false); // within 1 px of the end counts as the end
+    expect(canScrollFurther(106, 110, 216, 40)).toBe(false);
+  });
+
+  it('lets the list scroll up until its first row', () => {
+    expect(canScrollFurther(50, 110, 216, -40)).toBe(true);
+    expect(canScrollFurther(0, 110, 216, -40)).toBe(false);
+  });
+
+  it('leaves the page to the pager when the list does not overflow or the wheel does not move', () => {
+    expect(canScrollFurther(0, 110, 110, 40)).toBe(false);
+    expect(canScrollFurther(50, 110, 216, 0)).toBe(false);
   });
 });

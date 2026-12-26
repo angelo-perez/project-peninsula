@@ -3,6 +3,8 @@
  * src/Peninsula.Core/Bridge/BridgeMessage.cs: one JSON object per message.
  */
 
+import { createMockShortcuts } from './shortcuts/mockHost';
+
 export interface BridgeMessage {
   id?: string;
   kind: 'request' | 'response' | 'event';
@@ -320,14 +322,20 @@ export function createMockBridge(): MockBridge {
     clip.at = Date.now();
   };
 
+  const mockWidgets = [
+    { id: 'nowplaying', displayName: 'Now Playing', defaultEnabled: true, locked: false },
+    { id: 'pomodoro', displayName: 'Pomodoro', defaultEnabled: true, locked: false },
+    { id: 'clipboard', displayName: 'Clipboard', defaultEnabled: false, locked: false },
+    { id: 'clock', displayName: 'Clock', defaultEnabled: true, locked: true },
+  ];
+  // Keyboard shortcuts: the page can be tried here, with a fake recorder and the host's refusal rules (shortcuts/mockHost.ts).
+  const shortcuts = createMockShortcuts(emit, mockWidgets, storage);
+
   const handlers: Record<string, (payload: unknown) => unknown> = {
     'app.getInfo': () => ({ name: 'Peninsula (browser mock)', version: '0.0.0-dev' }),
-    'widgets.list': () => [
-      { id: 'nowplaying', displayName: 'Now Playing', defaultEnabled: true, locked: false },
-      { id: 'pomodoro', displayName: 'Pomodoro', defaultEnabled: true, locked: false },
-      { id: 'clipboard', displayName: 'Clipboard', defaultEnabled: false, locked: false },
-      { id: 'clock', displayName: 'Clock', defaultEnabled: true, locked: true },
-    ],
+    'widgets.list': () => mockWidgets,
+    'placement.getState': () => ({ edge: 'top', align: 'center' }), // no slots to drag to in a browser
+    ...shortcuts.handlers,
     'clipboard.getState': () => clipState(),
     'clipboard.copy': (payload) => clipCommand(() => clipUse(clipId(payload))),
     'clipboard.paste': (payload) => clipCommand(() => clipUse(clipId(payload))),

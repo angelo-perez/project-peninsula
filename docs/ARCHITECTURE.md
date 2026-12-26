@@ -57,6 +57,12 @@ defined in `BridgeMessage.cs` and mirrored in `ui/src/bridge.ts`. Channels so fa
 | `settings.get` / `settings.update` | request | Read and write user settings |
 | `host.openSettings` | event | The tray's "Settings...": the island expands and lands on its Settings page |
 | `host.openUpdates` | event | The tray's "Check for updates...": the island expands and lands on its Updates page |
+| `host.openPage` | event | `{ id }`: a shortcut asked for a widget's page; the island expands onto it (or goes there) |
+| `host.pageRequested` | event | `{ delta }` (1 or -1): a shortcut asked to turn the page; a closed island opens first |
+| `shortcuts.getState` | request | `{ canRecord, items: [{ id, name, binding, defaultBinding, status, message }] }` (status `unbound`/`active`/`refused`/`inuse`) |
+| `shortcuts.set` / `shortcuts.reset` | request | `{ id, binding }` (null clears) / `{ id }` (back to the default); answer with the new state, or an error whose text is the reason it was refused |
+| `shortcuts.record` / `shortcuts.cancelRecord` | request | Listen for the next key combination: answers `{ binding }` (none when cancelled or timed out); cancel ends a recording |
+| `shortcuts.changed` | event | A shortcut changed or stopped working (same shape as `shortcuts.getState`) |
 | `update.getState` | request | `{ status, currentVersion, latestVersion, notesUrl, progress, message, supported, verification }` (status `idle`/`checking`/`available`/`downloading`/`installing`/`error`) |
 | `update.check` / `update.install` | request | Start a check now, or download, verify and install the available release; both answer with the state at once |
 | `update.changed` | event | The update state changed (same shape as `update.getState`) |
@@ -81,7 +87,9 @@ defined in `BridgeMessage.cs` and mirrored in `ui/src/bridge.ts`. Channels so fa
 | `clipboard.pin` | request | `{ id, pinned }`: pin or unpin (at most 10 pins) |
 | `clipboard.remove` / `clipboard.clear` | request | `{ id }`: drop one item; `clear` drops everything that is not pinned |
 | `clipboard.changed` | event | The history or the capturing state changed (same shape as `clipboard.getState`) |
-| `host.fullscreenChanged` | event | A fullscreen app started or stopped |
+| `host.fullscreenChanged` | event | A fullscreen app started or stopped on the island's screen |
+| `placement.getState` | request | `{ edge, align }`: the side of its window the page draws the pill against (ADR-17) |
+| `placement.changed` | event | The island moved to another slot, or the screens changed (same shape as `placement.getState`) |
 | `host.toggleRequested` | event | The user middle-clicked the island: expand or collapse |
 | `host.dismissRequested` | event | The user clicked elsewhere while expanded, or the island was hidden: collapse |
 
@@ -96,7 +104,7 @@ Because of that the window does not need to follow the pill. Resizing a transpar
 page animates made the pill flicker (the WebView repaints a frame after the window), so the host sizes
 the window once, to the largest `island.setSize` it has seen (the UI announces the expanded size first
 at startup), and never shrinks it. `island.setSize` therefore means "the pill is now this size": the host
-uses it to compute the pill rectangle for middle-click hit testing (centred at the window's top edge).
+uses it to compute the pill rectangle for middle-click hit testing (against the side of the window its slot faces, ADR-17).
 The animation is pure CSS inside a fixed window.
 
 ### ADR-7: Input model (middle click, never hover)
@@ -104,10 +112,12 @@ The animation is pure CSS inside a fixed window.
 An island that reacts to hover or catches clicks gets in the way: it covers browser tabs and
 toolbars until you close it. So the island is click-through and only a deliberate gesture opens it.
 
-- **Middle click on the island** expands or collapses it. A global low-level mouse hook
+- **Middle click on the island** expands or collapses it; **middle drag** moves it (ADR-17). A global low-level mouse hook
   (`WindowsMouseHook`, `WH_MOUSE_LL`) sees the click even though the window is click-through, swallows
   it (the app behind never receives it) and raises `host.toggleRequested`. All other clicks, single or
   double, left or right, pass through untouched.
+  A press that moves further than the Windows drag distance is a drag, so the click is only known on release; mouse moves
+  are read only while the button is held on the island, and are never swallowed.
 - **While expanded**, the window accepts real clicks. A click anywhere else raises
   `host.dismissRequested` and still reaches its target.
 - **Rejected:** hover (blocks content, and WebView2 loses `mouseenter`/`mouseleave` on a non-activating
@@ -115,9 +125,9 @@ toolbars until you close it. So the island is click-through and only a deliberat
   first click would open that app's context menu).
 - The click decisions live in Core (`IslandPointerFilter`, unit tested); the hook only supplies
   coordinates and swallows when told to.
-- **Hide/show shortcut:** `WindowsHotkeyService` registers `settings.toggleHotkey` (default `Win+Alt+P`)
-  with `RegisterHotKey` on its own message-loop thread. If another app owns it, a tray balloon says so
-  and the tray menu item "Hide / Show island" still works.
+- **Keyboard shortcuts:** hide/show (`Win+Alt+P`) is one of several global shortcuts, registered with
+  `RegisterHotKey` on `WindowsHotkeyService`'s message-loop thread; see ADR-16. If another app owns one, a tray balloon
+  says so and the tray menu item "Hide / Show island" still works.
 
 ### ADR-8: Now Playing via the system media transport controls
 
@@ -352,6 +362,79 @@ copies, it is built to remember as little as possible.
   island lets it scroll while it can (`canScrollFurther`) and turns the page at its first or last row.
 - Not in version 1: images and files, search (the island never has keyboard focus), keeping history across restarts.
 
+### ADR-16: Keyboard shortcuts that cannot take your keys away
+
+A global hotkey (`RegisterHotKey`) removes its combination from **every** app, so registering `Ctrl+C` or `Alt+F4` would
+break them everywhere. The shortcuts are therefore limited by rules, not just validated for syntax.
+
+- **Actions** (`ShortcutCatalog`, stable ids kept in settings): `toggleVisibility` (default `Win+Alt+P`), `toggleExpanded`
+  (default `Win+Alt+O`), `nextPage`, `previousPage`, `pomodoroToggle`, and `open:<widgetId>` for each widget. Only the first
+  two have defaults; the rest start unbound so Peninsula takes no key without a choice.
+- **Settings.** `AppSettings.Shortcuts` maps an action id to a combination (empty text: no shortcut); only differences from
+  the defaults are saved. The old `toggleHotkey` is read once and moved into `Shortcuts["toggleVisibility"]`
+  (`Normalized()`), then disappears from the file. A combination that does not parse is dropped, so the action has its
+  default again.
+- **The rules** (`HotkeyPolicy`, unit tested as a matrix, reasons shown on the Shortcuts page):
+  1. The combination must contain the **Windows key**, or all of **Ctrl+Alt+Shift**. Plain `Ctrl+x`, `Alt+x` and
+     `Ctrl+Shift+x` belong to apps.
+  2. `Win` plus a single key is always refused: Windows owns that namespace.
+  3. `Win+Ctrl+x` and `Win+Shift+x` refuse the ones Windows uses (virtual desktops, narrator, snip, restore windows ...), plus
+     digits and Space (input language and taskbar apps); `Win+Alt+x` refuses Game Bar (`G R B`), the clock flyout (`D`),
+     `M K T` and digits (jump lists); `Win+Ctrl+Alt+Shift` refuses the Office key combinations.
+  4. `Ctrl+Alt+Shift` without Win only with a digit or F-key: `Ctrl+Alt` is AltGr on many layouts, and AltGr+Shift+letter
+     types characters.
+  5. Two actions never share a combination. A combination another app already owns fails `RegisterHotKey` and shows as
+     "In use by another app"; the previous shortcut keeps working. The tables go stale as Windows adds shortcuts, so that
+     last check is the safety net, and the tables are the one place to extend.
+- **Registering.** `IHotkeyService` takes an id per shortcut. `WindowsHotkeyService` keeps one message-loop thread that owns
+  every registration (hotkeys belong to the registering thread); register and unregister calls from other threads are queued
+  to it. A change registers the new combination under a fresh native id before releasing the old one, so a failed change
+  never leaves an action without its working shortcut. `Pressed` is raised from the thread pool, never from that thread,
+  because `ShortcutManager` holds a lock while it waits for the thread. `ShortcutManager` (Core) applies the table, reports a
+  status per action and raises `ActionTriggered`.
+- **Doing the actions.** The timer shortcut runs in Core (`Pomodoro.Start` / `Pause`). The rest need the window:
+  `MainWindow.RunShortcut` shows the island if it is hidden, then posts `host.toggleRequested`, `host.pageRequested` or
+  `host.openPage`.
+- **Recording** (`IShortcutRecorder`, `WindowsShortcutRecorder`). The island never takes keyboard focus, so a Record button
+  cannot read keys itself. Pressing it makes the host install a low-level keyboard hook (`WH_KEYBOARD_LL`) on a short-lived
+  thread: Esc, `shortcuts.cancelRecord`, the first complete combination, or 8 seconds end it. It swallows the keys it sees so
+  they neither type into an app nor fire a registered hotkey, and keeps only the final combination. The key logic is
+  `ShortcutKeyTracker` (Core, tested); after the combination is complete the hook waits (at most 1.5 s) for the held keys to
+  come up so no app sees a key-up for a key whose key-down was swallowed. Combinations Windows takes before any hook
+  (`Win+L`, `Ctrl+Alt+Del`) cannot be recorded, and the policy refuses them anyway.
+- **Startup repair.** A saved shortcut the rules now refuse (for example an old `toggleHotkey` of `Ctrl+Shift+Space`) goes back
+  to its default for actions that have one, is saved that way, and a tray balloon says so, so the island can always be shown.
+- **UI.** A Shortcuts page after Settings (keyboard dot): one row per action with key caps, Record, Clear and Reset. The
+  list scrolls with the wheel (`data-wheel-scroll`: a list that can still move takes the wheel, the pager only at its ends).
+  The browser mock has a fake recorder and a TypeScript copy of the rules; a test runs the same cases as the C# matrix.
+- **Not changed:** keys are still letters, digits, F1-F24 and Space (no arrows or punctuation).
+
+### ADR-17: The island is locked to a screen slot and moved by dragging
+
+The island sits in one of six slots: the top or bottom edge of a screen, at the left, middle or right
+(`IslandPlacement`: edge, position, screen). No pixels are saved, so a change of resolution or scaling cannot strand it.
+The values `left` and `right` as edges are reserved for an upright pill on the sides.
+
+- **Moving it** is a middle-button drag on the island (ADR-7): it follows the pointer and locks to the nearest slot on
+  release (`PlacementCalculator.Nearest`: the screen under the pointer, the top or bottom half, and lines a quarter of the
+  way in from each side). There is no picker and no "move mode", so the island never stops being click-through.
+  The Settings page says how, because a gesture cannot be seen.
+- **Showing where it will go.** While dragging, `SlotOverlay` draws the six slots of the screen under the pointer and lights the
+  one a release would pick (the same `Nearest` call, so it cannot disagree). They are small click-through WPF windows, not
+  one screen-sized one, which would cost more and could read as a fullscreen app. On release the island glides into the slot;
+  the window is first shifted so that the pill stays put while the page changes which side it draws it on
+  (`PlacementCalculator.OriginKeeping`). With Windows animations off, both happen at once.
+- **Geometry** is pure Core code in physical pixels. A slot is inside the screen's work area (above the taskbar), with an
+  8 DIP margin scaled per screen. The window goes flush into the slot and the page draws the pill against the same side of
+  the window (`placement.changed`), so a corner pill sits in the corner and grows inward.
+- **Screens.** `IMonitorProvider` identifies a screen by its device interface name, which survives re-docking. While the
+  chosen screen is unplugged the island uses the primary one and remembers the choice; choosing the primary is saved as
+  "whichever is primary".
+- **Mixed DPI.** The host places the window with `SetWindowPos`, not WPF's `Left`/`Top`. Coming from another screen it moves
+  to that screen first, so WPF settles the window's size before the slot is worked out. It places again after a DPI, screen
+  or work-area change, but never during a drag.
+- **Fullscreen** tucks the island only when the fullscreen app is on the island's screen.
+
 ### ADR-6: Local-only data
 
 Settings live in `%APPDATA%\Peninsula\settings.json`. There is no account and no telemetry. Anything
@@ -364,13 +447,16 @@ that would send data off the machine (for example a weather widget) must be opt-
   it, but it has not been verified on a real machine yet. Fallback options: a layered window with
   per-pixel alpha, or an opaque black window with rounded region clipping.
 - **Global mouse hook.** The middle-click gesture needs a system-wide low-level hook. Some security
-  tools flag those. The hook only inspects button presses, never records anything, and the callback is
+  tools flag those. The hook only inspects button presses (and mouse moves while the island is being dragged), never records anything, and the callback is
   tiny because Windows unhooks a callback that stays slow. Middle-clicking the island's area is claimed
   by the island (for example it cannot close a browser tab that sits under it).
+- **Keyboard hook while recording a shortcut.** Recording needs a system-wide low-level keyboard hook, which security tools
+  notice more than a mouse hook. It exists only for the few seconds after an explicit click on Record, and the code keeps
+  nothing but the final combination (`WindowsShortcutRecorder`, ADR-16).
 - **Glass look.** The island is a translucent tint, not a real blur of what is behind it: Windows
   blur-behind does not work on a layered (`AllowsTransparency`) window. A true frosted effect would
   need a different window type and is a separate spike.
-- **Per-monitor DPI and multi-monitor.** The window is currently placed on the primary monitor using
-  device-independent units. Positioning on other monitors and mixed-DPI setups is on the roadmap.
+- **Per-monitor DPI and multi-monitor.** Placement uses physical pixels (ADR-17); moving between screens with different
+  scaling is where the WebView is most likely to misdraw, so check it after upgrading WebView2 or .NET.
 - **Notification access.** Reading other apps' notifications uses `UserNotificationListener`, which
   requires the user's permission and package identity (MSIX packaging may be needed). Spike this early.

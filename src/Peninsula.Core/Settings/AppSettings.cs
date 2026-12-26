@@ -1,4 +1,5 @@
 using Peninsula.Core.Input;
+using Peninsula.Core.Placement;
 using Peninsula.Core.Pomodoro;
 using Peninsula.Core.Widgets;
 
@@ -59,12 +60,27 @@ public sealed record AppSettings
     /// <summary>When the last update check finished (UTC), so a restart does not check again within a day.</summary>
     public DateTimeOffset? LastUpdateCheck { get; init; }
 
-    /// <summary>Global shortcut that hides and shows the island, for example <c>Win+Alt+P</c>.</summary>
-    public string ToggleHotkey { get; init; } = HotkeyBinding.Default.ToString();
+    /// <summary>
+    /// The shortcuts the user changed, as action id to combination (for example <c>"toggleExpanded": "Win+Alt+O"</c>); an empty
+    /// text means "no shortcut". An action that is not listed has its default (see <see cref="ShortcutCatalog"/>). Whether a
+    /// combination is allowed is decided when it is registered (see <see cref="HotkeyPolicy"/>), so a hand-edited file can never
+    /// stop the app from starting.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> Shortcuts { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>The screen slot the island is locked to; the default is the top middle of the primary screen.</summary>
+    public IslandPlacement Placement { get; init; } = new();
+
+    /// <summary>
+    /// The hide/show shortcut as older versions saved it. Only read: <see cref="Normalized"/> moves it into
+    /// <see cref="Shortcuts"/> and clears it, so it disappears from the file the next time settings are saved.
+    /// </summary>
+    public string? ToggleHotkey { get; init; }
 
     /// <summary>
     /// Returns a copy with unknown or duplicate widget ids removed (order preserved), locked widgets put back at the
-    /// end if missing, and an unparseable hotkey replaced by the default.
+    /// end if missing, and shortcuts reduced to the entries that differ from their defaults (unknown actions and
+    /// unparseable combinations are dropped, so those actions have their defaults again).
     /// </summary>
     public AppSettings Normalized() => this with
     {
@@ -74,10 +90,42 @@ public sealed record AppSettings
         Pomodoro = (Pomodoro ?? new PomodoroSettings()).Normalized(),
         VisualizerStyle = VisualizerStyles.OrDefault(VisualizerStyle),
         VisualizerSensitivity = Settings.VisualizerSensitivity.Clamp(VisualizerSensitivity),
-        ToggleHotkey = HotkeyBinding.TryParse(ToggleHotkey, out var hotkey)
-            ? hotkey.ToString()
-            : HotkeyBinding.Default.ToString(),
+        Shortcuts = NormalizedShortcuts(),
+        ToggleHotkey = null,
+        Placement = (Placement ?? new IslandPlacement()).Normalized(),
     };
+
+    private Dictionary<string, string> NormalizedShortcuts()
+    {
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        var entries = new List<KeyValuePair<string, string>>(Shortcuts ?? new Dictionary<string, string>());
+        if (ToggleHotkey is { } legacy && !entries.Exists(entry => entry.Key == ShortcutCatalog.ToggleVisibility))
+        {
+            entries.Add(new(ShortcutCatalog.ToggleVisibility, legacy));
+        }
+
+        foreach (var (id, text) in entries)
+        {
+            if (ShortcutCatalog.Find(id) is not { } action)
+            {
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                if (action.Default is not null)
+                {
+                    result[id] = string.Empty; // explicitly unbound
+                }
+            }
+            else if (HotkeyBinding.TryParse(text, out var binding) && binding != action.Default)
+            {
+                result[id] = binding.ToString();
+            }
+        }
+
+        return result;
+    }
 
     private static List<string> WithLockedWidgets(IEnumerable<string> ids)
     {
