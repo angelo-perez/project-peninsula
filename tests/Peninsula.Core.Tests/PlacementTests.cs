@@ -70,6 +70,22 @@ public class PlacementCalculatorTests
         Assert.Equal(new ScreenRect(left, top, left + 164, top + 32), pill);
     }
 
+    [Theory]
+    [InlineData("top", "start")]
+    [InlineData("top", "center")]
+    [InlineData("top", "end")]
+    [InlineData("bottom", "start")]
+    [InlineData("bottom", "center")]
+    [InlineData("bottom", "end")]
+    public void Shifting_the_window_keeps_the_pill_where_it_is(string edge, string align)
+    {
+        var pill = new ScreenRect(700, 400, 965, 448); // wherever a drag left it, with an odd width
+
+        var (x, y) = PlacementCalculator.OriginKeeping(pill, 538, 188, At(edge, align));
+
+        Assert.Equal(pill, PlacementCalculator.PillRect(new ScreenRect(x, y, x + 538, y + 188), 265, 48, At(edge, align)));
+    }
+
     [Fact]
     public void A_missing_screen_falls_back_to_the_primary()
     {

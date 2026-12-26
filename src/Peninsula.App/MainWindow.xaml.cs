@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
 using System.Windows;
@@ -23,6 +24,10 @@ namespace Peninsula.App;
 public partial class MainWindow : Window
 {
     private const string VirtualHost = "peninsula.app";
+    private static readonly TimeSpan GlideTime = TimeSpan.FromMilliseconds(200);
+
+    /// <summary>A window on its way into a slot, in physical pixels.</summary>
+    private sealed record Glide(nint Window, (int X, int Y) From, (int X, int Y) To, Stopwatch Clock);
 
     private readonly PeninsulaApp _core;
     private readonly IFullscreenMonitor _fullscreen;
@@ -36,6 +41,9 @@ public partial class MainWindow : Window
     private Point? _grab;          // set while the island is dragged: where the pointer holds the window (DIPs)
     private ScreenPoint _dragAt;   // the pointer's latest position during a drag
     private bool _dragQueued;
+    private IReadOnlyList<MonitorInfo> _dragMonitors = []; // the screens, read once per drag
+    private readonly SlotOverlay _outlines = new();         // where the island can be dropped, shown while dragging
+    private Glide? _glide;                                  // set while a dropped island slides into its slot
 
     public MainWindow(PeninsulaApp core, IFullscreenMonitor fullscreen)
     {
@@ -70,6 +78,8 @@ public partial class MainWindow : Window
         Closed += (_, _) =>
         {
             _screensChanged.Stop();
+            StopGlide();
+            _outlines.Close();
             _core.Placement.Changed -= OnPlacementChanged;
             _fullscreen.FullscreenChanged -= OnFullscreenChanged;
             _core.Media.Changed -= OnMediaChanged;
@@ -149,22 +159,8 @@ public partial class MainWindow : Window
     /// Sets the tool-window / no-activate styles and click-through according to <see cref="_clickThrough"/>.
     /// Idempotent and cheap, so it is safe to call whenever something might have reset the style.
     /// </summary>
-    private void ApplyExtendedStyle()
-    {
-        var hwnd = new WindowInteropHelper(this).Handle;
-        if (hwnd == 0)
-        {
-            return;
-        }
-
-        var current = NativeMethods.GetWindowLongPtr(hwnd, NativeMethods.GwlExStyle);
-        var wanted = current | NativeMethods.WsExToolWindow | NativeMethods.WsExNoActivate;
-        wanted = _clickThrough ? wanted | NativeMethods.WsExTransparent : wanted & ~NativeMethods.WsExTransparent;
-        if (wanted != current)
-        {
-            NativeMethods.SetWindowLongPtr(hwnd, NativeMethods.GwlExStyle, wanted);
-        }
-    }
+    private void ApplyExtendedStyle() =>
+        NativeMethods.ApplyOverlayStyle(new WindowInteropHelper(this).Handle, _clickThrough);
 
     /// <summary>Wires the global click source: middle click toggles, middle drag moves, outside clicks dismiss.</summary>
     public void AttachPointerSource(IPointerGestureSource source)
@@ -180,6 +176,8 @@ public partial class MainWindow : Window
     /// <summary>Remembers where on the window the drag took hold, in DIPs so it survives a change of scale.</summary>
     private void OnDragStarted(object? sender, ScreenPoint press)
     {
+        StopGlide(); // caught again on its way into a slot
+        _dragMonitors = [];
         var hwnd = new WindowInteropHelper(this).Handle;
         if (hwnd == 0 || !NativeMethods.GetWindowRect(hwnd, out var rect))
         {
@@ -216,17 +214,101 @@ public partial class MainWindow : Window
         }
 
         var dpi = VisualTreeHelper.GetDpi(this);
-        MoveTo(hwnd, _dragAt.X - (int)Math.Round(grab.X * dpi.DpiScaleX), _dragAt.Y - (int)Math.Round(grab.Y * dpi.DpiScaleY));
+        NativeMethods.MoveWindow(
+            hwnd, _dragAt.X - (int)Math.Round(grab.X * dpi.DpiScaleX), _dragAt.Y - (int)Math.Round(grab.Y * dpi.DpiScaleY));
+
+        if (!IsVisible)
+        {
+            return;
+        }
+
+        if (_dragMonitors.Count == 0)
+        {
+            _dragMonitors = _core.Placement.Monitors;
+        }
+
+        if (_outlines.Show(_dragMonitors, _dragAt, _pillWidth, _pillHeight))
+        {
+            NativeMethods.RaiseTopmost(hwnd); // the island stays above the outlines that just appeared
+        }
     }
 
     /// <summary>Queued like the moves, so that it runs after the last of them.</summary>
-    private void OnDragEnded(object? sender, ScreenPoint at) =>
-        Dispatcher.BeginInvoke(() =>
+    private void OnDragEnded(object? sender, ScreenPoint at) => Dispatcher.BeginInvoke(() => DropAt(at));
+
+    private void DropAt(ScreenPoint at)
+    {
+        _outlines.Hide();
+
+        // Where the pill is on screen right now, read before the slot (and with it the pill's side of the window) changes.
+        var hwnd = new WindowInteropHelper(this).Handle;
+        var found = NativeMethods.GetWindowRect(hwnd, out var rect);
+        var pill = found ? PillIn(rect) : default;
+
+        _grab = null;
+        _ = _core.DropIslandAsync(at); // picks the slot at once, saves in the background
+
+        // ApplyPlacement also runs when the slot is the one it was in, or the window would stay where it was let go.
+        if (!found || !IsVisible || !SystemParameters.ClientAreaAnimation || !StartGlide(hwnd, rect, pill))
         {
-            _grab = null;
-            _ = _core.DropIslandAsync(at); // picks the slot at once, saves in the background
-            ApplyPlacement(); // also when the slot is the one it was in, or the window would stay where it was let go
-        });
+            ApplyPlacement();
+        }
+    }
+
+    /// <summary>
+    /// Slides the window into its slot. Returns false when it cannot (the slot is on a screen the window is not on yet), and
+    /// the window should jump instead.
+    /// </summary>
+    private bool StartGlide(nint hwnd, NativeMethods.NativeRect rect, ScreenRect pill)
+    {
+        if (_core.Placement.Monitor is not { } monitor
+            || !monitor.Bounds.Contains((rect.Left + rect.Right) / 2, (rect.Top + rect.Bottom) / 2))
+        {
+            return false;
+        }
+
+        var (width, height) = (rect.Right - rect.Left, rect.Bottom - rect.Top);
+        var from = PlacementCalculator.OriginKeeping(pill, width, height, _core.Placement.Current);
+        var to = PlacementCalculator.WindowOrigin(monitor, width, height, _core.Placement.Current);
+
+        // The page changes the side it draws the pill on while the window shifts the other way, so the pill stays put.
+        PostPlacement();
+        NativeMethods.MoveWindow(hwnd, from.X, from.Y);
+
+        _glide = new Glide(hwnd, from, to, Stopwatch.StartNew());
+        CompositionTarget.Rendering += OnGlideFrame;
+        return true;
+    }
+
+    private void OnGlideFrame(object? sender, EventArgs e)
+    {
+        if (_glide is not { } glide)
+        {
+            return;
+        }
+
+        var progress = Math.Min(1, glide.Clock.Elapsed / GlideTime);
+        var eased = 1 - Math.Pow(1 - progress, 3); // fast at first, settling gently
+        NativeMethods.MoveWindow(
+            glide.Window,
+            glide.From.X + (int)Math.Round((glide.To.X - glide.From.X) * eased),
+            glide.From.Y + (int)Math.Round((glide.To.Y - glide.From.Y) * eased));
+
+        if (progress >= 1)
+        {
+            StopGlide();
+            ApplyPlacement(); // in case the pill or the screens changed on the way
+        }
+    }
+
+    private void StopGlide()
+    {
+        if (_glide is not null)
+        {
+            CompositionTarget.Rendering -= OnGlideFrame;
+            _glide = null;
+        }
+    }
 
     /// <summary>The window rectangle in screen pixels, or empty while hidden (so the mouse hook ignores it).</summary>
     public ScreenRect GetScreenBounds()
@@ -237,8 +319,15 @@ public partial class MainWindow : Window
             return default;
         }
 
-        // The window is larger than the pill (it is sized once, for the expanded island), and the page draws the pill
-        // against the side of the window that faces the slot. Convert the pill's size to physical pixels first.
+        return PillIn(rect);
+    }
+
+    /// <summary>
+    /// Where the pill is inside a window at <paramref name="rect"/>. The window is larger than the pill (it is sized once, for
+    /// the expanded island), and the page draws the pill against the side of the window that faces the slot.
+    /// </summary>
+    private ScreenRect PillIn(NativeMethods.NativeRect rect)
+    {
         var dpi = VisualTreeHelper.GetDpi(this);
         return PlacementCalculator.PillRect(
             new ScreenRect(rect.Left, rect.Top, rect.Right, rect.Bottom),
@@ -255,6 +344,7 @@ public partial class MainWindow : Window
             // Tell the page to fold up so it is compact next time, and stop accepting clicks right away.
             SetClickThrough(true);
             PostEvent("host.dismissRequested");
+            _outlines.Hide();
             Hide();
             _core.Spectrum.SetHostVisible(false); // nobody can see the bars: stop listening to the audio
         }
@@ -348,10 +438,10 @@ public partial class MainWindow : Window
     /// </summary>
     private void ApplyPlacement()
     {
-        // While the island is being dragged the pointer decides where it is: a change of scale or of the pill's size on the
-        // way must not snap it back.
+        // While the island is being dragged the pointer decides where it is, and a glide runs its own course: a change of scale
+        // or of the pill's size on the way must not snap it anywhere.
         var hwnd = new WindowInteropHelper(this).Handle;
-        if (_grab is not null || hwnd == 0 || _core.Placement.Monitor is not { } monitor
+        if (_grab is not null || _glide is not null || hwnd == 0 || _core.Placement.Monitor is not { } monitor
             || !NativeMethods.GetWindowRect(hwnd, out var rect))
         {
             return;
@@ -361,7 +451,7 @@ public partial class MainWindow : Window
         // scale, and the slot is worked out from the size the window really has there.
         if (!monitor.Bounds.Contains((rect.Left + rect.Right) / 2, (rect.Top + rect.Bottom) / 2))
         {
-            MoveTo(hwnd, (monitor.WorkArea.Left + monitor.WorkArea.Right) / 2, (monitor.WorkArea.Top + monitor.WorkArea.Bottom) / 2);
+            NativeMethods.MoveWindow(hwnd, (monitor.WorkArea.Left + monitor.WorkArea.Right) / 2, (monitor.WorkArea.Top + monitor.WorkArea.Bottom) / 2);
             if (!NativeMethods.GetWindowRect(hwnd, out rect))
             {
                 return;
@@ -372,22 +462,21 @@ public partial class MainWindow : Window
             monitor, rect.Right - rect.Left, rect.Bottom - rect.Top, _core.Placement.Current);
         if (x != rect.Left || y != rect.Top)
         {
-            MoveTo(hwnd, x, y);
+            NativeMethods.MoveWindow(hwnd, x, y);
         }
     }
-
-    private static void MoveTo(nint hwnd, int x, int y) =>
-        NativeMethods.SetWindowPos(
-            hwnd, 0, x, y, 0, 0, NativeMethods.SwpNoSize | NativeMethods.SwpNoZOrder | NativeMethods.SwpNoActivate);
 
     /// <summary>The slot or the screens changed (raised on any thread): move, tell the page, and look at fullscreen again.</summary>
     private void OnPlacementChanged(object? sender, EventArgs e) =>
         Dispatcher.InvokeAsync(() =>
         {
             ApplyPlacement();
-            WebView.CoreWebView2?.PostWebMessageAsJson(PlacementBridge.CreateChangedEvent(_core.Placement));
+            PostPlacement();
             PostFullscreen();
         });
+
+    private void PostPlacement() =>
+        WebView.CoreWebView2?.PostWebMessageAsJson(PlacementBridge.CreateChangedEvent(_core.Placement));
 
     private object? SetSize(JsonElement? payload)
     {

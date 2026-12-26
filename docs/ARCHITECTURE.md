@@ -387,6 +387,11 @@ The values `left` and `right` as edges are reserved for an upright pill on the s
   release (`PlacementCalculator.Nearest`: the screen under the pointer, the top or bottom half, and lines a quarter of the
   way in from each side). There is no picker and no "move mode", so the island never stops being click-through.
   The Settings page says how, because a gesture cannot be seen.
+- **Showing where it will go.** While dragging, `SlotOverlay` draws the six slots of the screen under the pointer and lights the
+  one a release would pick (the same `Nearest` call, so it cannot disagree). They are small click-through WPF windows, not
+  one screen-sized one, which would cost more and could read as a fullscreen app. On release the island glides into the slot;
+  the window is first shifted so that the pill stays put while the page changes which side it draws it on
+  (`PlacementCalculator.OriginKeeping`). With Windows animations off, both happen at once.
 - **Geometry** is pure Core code in physical pixels. A slot is inside the screen's work area (above the taskbar), with an
   8 DIP margin scaled per screen. The window goes flush into the slot and the page draws the pill against the same side of
   the window (`placement.changed`), so a corner pill sits in the corner and grows inward.

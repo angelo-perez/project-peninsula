@@ -55,6 +55,24 @@ public static class PlacementCalculator
     }
 
     /// <summary>
+    /// The window origin that leaves the pill exactly where <paramref name="pill"/> is once the page draws it for
+    /// <paramref name="placement"/>: the reverse of <see cref="PillRect"/>. Changing slot moves the pill inside its window, and
+    /// the host shifts the window by this much first so that a glide starts from where the island is.
+    /// </summary>
+    public static (int X, int Y) OriginKeeping(ScreenRect pill, int width, int height, IslandPlacement placement)
+    {
+        ArgumentNullException.ThrowIfNull(placement);
+        var x = placement.Align switch
+        {
+            IslandPlacement.Start => pill.Left,
+            IslandPlacement.End => pill.Right - width,
+            _ => pill.Left - ((width - (pill.Right - pill.Left)) / 2),
+        };
+        var y = placement.Edge == IslandPlacement.Bottom ? pill.Bottom - height : pill.Top;
+        return (x, y);
+    }
+
+    /// <summary>
     /// The slot a drag ends in: on the screen under the pointer, the top or bottom half, and whichever of left, middle and right
     /// is closest (so the lines are a quarter of the way in from each side). Null only when there is no screen at all.
     /// </summary>

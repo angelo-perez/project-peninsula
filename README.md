@@ -44,7 +44,7 @@ way: clicks pass straight through it to the apps underneath, and everything stay
 | Do this | To get this |
 | --- | --- |
 | **Middle-click** the pill | Expand or collapse it. The click is swallowed, so it never reaches the app behind. |
-| **Hold the middle button** on the pill and drag | Move it. It locks to the top or bottom of any screen, left, middle or right, and stays there. |
+| **Hold the middle button** on the pill and drag | Move it. Outlines show where it can go; it locks to the lit one (top or bottom of any screen, left, middle or right) and stays there. |
 | Click anywhere else while it is expanded | Collapse it. That click still goes to whatever you clicked. |
 | **`Win+Alt+P`** | Hide or show the island completely. Configurable (see [Keyboard shortcuts](#keyboard-shortcuts)). |
 | **`Win+Alt+O`** | Expand or collapse the island (it appears first if it was hidden). Configurable. |
