@@ -49,7 +49,8 @@ public partial class App : Application
         _recorder = new WindowsShortcutRecorder();
         var core = new PeninsulaApp(
             _settings, new WindowsAutostartService(), _media, _spectrum, new WindowsAlertSound(), _updates,
-            _hotkey, _recorder);
+            _hotkey, _recorder, new WindowsMonitorProvider());
+        core.Placement.Apply(settings.Placement); // before the window exists, so it opens in its slot
         _core = core;
         _window = new MainWindow(core, _fullscreen);
         _window.Show();

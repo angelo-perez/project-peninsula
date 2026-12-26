@@ -39,7 +39,9 @@ Add your own here. Some starting points to react to:
 
 - 💡 Widget plugin system so third parties (or you) can add widgets without touching Core
 - 💡 Themes and per-widget layout; light, dark and accent-aware
-- 💡 Multi-monitor support: choose the display, or one island per display
+- 🔨 Placement: drag the island to the top or bottom of any screen, left, middle or right (ADR-17; awaiting hands-on check)
+- 💡 Upright pills on the left and right edges
+- 💡 One island per display
 - 💡 Calendar and next-meeting widget, with a join-meeting button
 - 💡 Quick actions and a command palette opened by a global hotkey
 - 💡 Notification rules: per-app filters, priority, do-not-disturb schedules

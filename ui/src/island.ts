@@ -15,6 +15,7 @@ import {
   wheelStep,
 } from './pager';
 import { patchSettings } from './settingsWriter';
+import { applyPlacement } from './placement/placement';
 import { renderSettingsPage } from './settings/settingsPage';
 import { renderShortcutsPage } from './shortcuts/shortcutsPage';
 import { renderUpdatesPage } from './settings/updatesPage';
@@ -134,6 +135,8 @@ export class Island {
     this.stage.append(this.pill, this.satelliteEl);
     this.root.replaceChildren(this.stage);
 
+    this.stopListening.push(this.bridge.on('placement.changed', (payload) => applyPlacement(this.stage, payload)));
+
     this.stopListening.push(
       this.bridge.on('host.toggleRequested', () => this.toggle()),
       this.bridge.on('host.dismissRequested', () => this.dismiss()),
@@ -173,6 +176,7 @@ export class Island {
 
     // The host only ever grows its window, so announce the largest size first: the window is then sized
     // once and never resizes while the pill animates (resizing a transparent window flickers).
+    applyPlacement(this.stage, await this.bridge.request('placement.getState'));
     await this.bridge.request('island.setSize', SIZES.expanded);
     await this.bridge.request('island.setSize', this.size);
     this.apply('compact');

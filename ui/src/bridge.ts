@@ -290,6 +290,7 @@ export function createMockBridge(): MockBridge {
   const handlers: Record<string, (payload: unknown) => unknown> = {
     'app.getInfo': () => ({ name: 'Peninsula (browser mock)', version: '0.0.0-dev' }),
     'widgets.list': () => mockWidgets,
+    'placement.getState': () => ({ edge: 'top', align: 'center' }), // no slots to drag to in a browser
     ...shortcuts.handlers,
     'settings.get': () => ({ ...mockSettings }),
     'update.getState': () => updateState,

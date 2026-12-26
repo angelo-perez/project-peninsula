@@ -3,6 +3,7 @@ using System.Text.Json;
 using Peninsula.Core.Audio;
 using Peninsula.Core.Bridge;
 using Peninsula.Core.Input;
+using Peninsula.Core.Placement;
 using Peninsula.Core.Media;
 using Peninsula.Core.Platform;
 using Peninsula.Core.Pomodoro;
@@ -18,12 +19,15 @@ namespace Peninsula.Core;
 /// </summary>
 public sealed class PeninsulaApp
 {
+    private readonly ISettingsStore _settingsStore;
+
     /// <param name="media">The platform's media session service; omitted means nothing is ever playing.</param>
     /// <param name="spectrum">The platform's audio spectrum source; omitted means the bars use a plain animation.</param>
     /// <param name="alertSound">Plays the Pomodoro chime; omitted means the timer is silent.</param>
     /// <param name="updatePlatform">Downloads and starts updates; omitted means updates are not supported on this host.</param>
     /// <param name="hotkeys">Registers the global shortcuts; omitted means shortcuts are accepted but never pressed.</param>
     /// <param name="shortcutRecorder">Lets the user pick a shortcut by pressing it; omitted means the page cannot record.</param>
+    /// <param name="monitors">Lists the screens for placing the island; omitted means there is nothing to choose.</param>
     /// <param name="timeProvider">The clock the Pomodoro timer uses; tests pass a manual one.</param>
     public PeninsulaApp(
         ISettingsStore settingsStore,
@@ -34,6 +38,7 @@ public sealed class PeninsulaApp
         IUpdatePlatform? updatePlatform = null,
         IHotkeyService? hotkeys = null,
         IShortcutRecorder? shortcutRecorder = null,
+        IMonitorProvider? monitors = null,
         TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(settingsStore);
@@ -73,6 +78,10 @@ public sealed class PeninsulaApp
             }
         };
 
+        Placement = new PlacementService(monitors ?? new NullMonitorProvider());
+        PlacementBridge.Register(Router, Placement);
+        _settingsStore = settingsStore;
+
         Router.Register("app.getInfo", _ => new
         {
             name = "Peninsula",
@@ -100,6 +109,7 @@ public sealed class PeninsulaApp
             autostart.SetEnabled(next.StartWithWindows);
             await settingsStore.SaveAsync(next, ct).ConfigureAwait(false);
             Shortcuts.Apply(next.Shortcuts);
+            Placement.Apply(next.Placement);
             return next;
         });
     }
@@ -121,6 +131,28 @@ public sealed class PeninsulaApp
     {
         ArgumentNullException.ThrowIfNull(settings);
         Shortcuts.Apply(settings.Shortcuts);
+    }
+
+    /// <summary>
+    /// Where the island sits. The host applies the saved slot at startup, moves its window when
+    /// <see cref="PlacementService.Changed"/> fires and posts <c>placement.changed</c>.
+    /// </summary>
+    public PlacementService Placement { get; }
+
+    /// <summary>
+    /// The user let go of the island at <paramref name="point"/> (screen pixels): it goes to the nearest slot, which is saved.
+    /// The slot applies before this first awaits, so the host can move its window straight away.
+    /// </summary>
+    public async Task DropIslandAsync(ScreenPoint point)
+    {
+        if (PlacementCalculator.Nearest(Placement.Monitors, point) is not { } next)
+        {
+            return;
+        }
+
+        Placement.Apply(next);
+        var saved = await _settingsStore.LoadAsync().ConfigureAwait(false);
+        await _settingsStore.SaveAsync(saved with { Placement = next }).ConfigureAwait(false);
     }
 
     /// <summary>Starts the timer, or pauses it while it runs. The saved lengths are applied first, like every timer command does.</summary>

@@ -36,7 +36,7 @@ way: clicks pass straight through it to the apps underneath, and everything stay
   media players.
 - **Never in the way.** The island is click-through. Left and right clicks always reach the app behind
   it, so it cannot cover a browser tab or a toolbar.
-- **Hides over fullscreen.** It tucks into the screen edge while a fullscreen app or game runs (written,
+- **Hides over fullscreen.** It tucks into the screen edge while a fullscreen app or game runs on its screen (written,
   not yet verified on many setups).
 
 ### Using it
@@ -44,6 +44,7 @@ way: clicks pass straight through it to the apps underneath, and everything stay
 | Do this | To get this |
 | --- | --- |
 | **Middle-click** the pill | Expand or collapse it. The click is swallowed, so it never reaches the app behind. |
+| **Hold the middle button** on the pill and drag | Move it. Outlines show where it can go; it locks to the lit one (top or bottom of any screen, left, middle or right) and stays there. |
 | Click anywhere else while it is expanded | Collapse it. That click still goes to whatever you clicked. |
 | **`Win+Alt+P`** | Hide or show the island completely. Configurable (see [Keyboard shortcuts](#keyboard-shortcuts)). |
 | **`Win+Alt+O`** | Expand or collapse the island (it appears first if it was hidden). Configurable. |
@@ -92,6 +93,11 @@ else is still edited in `%APPDATA%\Peninsula\settings.json`, which holds all the
   },
   "startWithWindows": false,
   "hideOnFullscreen": true,
+  "placement": {                // set by dragging the island
+    "edge": "top",              // top or bottom
+    "align": "center",          // start (left), center or end (right)
+    "monitor": null             // null follows the primary screen
+  },
   "audioVisualizer": true,      // the visualizer follows the audio; false uses a plain animation (see Privacy)
   "visualizerSensitivity": 1,   // 0.5 to 2: higher reacts harder to beats, lower is calmer and fuller (also a slider in the style picker); applies the next time the pill starts listening
   "visualizerStyle": "framed",  // framed, sunburst, segments, breathing, blob or dots (also set from the expanded panel)
@@ -120,8 +126,8 @@ playing, not just the track shown. The style picker's previews use made-up level
 off, set `"audioVisualizer": false` (the visualizer then uses a plain animation). The code is in [`WindowsSpectrumSource.cs`](src/Peninsula.Platform.Windows/WindowsSpectrumSource.cs).
 
 To spot the middle click on a click-through window, Peninsula installs a low-level mouse hook. It only
-looks at button presses, never records or stores them, and does nothing with them except decide whether
-the click is on the island. Some security tools flag any such hook; the code is in
+looks at button presses (and at mouse moves while you drag the island), never records or stores them, and only uses
+them to click or move the island. Some security tools flag any such hook; the code is in
 [`WindowsMouseHook.cs`](src/Peninsula.Platform.Windows/WindowsMouseHook.cs) if you want to check.
 
 Recording a shortcut installs a low-level keyboard hook, but only for the few seconds after you click **Record**: it ends
