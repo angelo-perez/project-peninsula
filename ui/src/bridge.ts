@@ -249,7 +249,7 @@ export function createMockBridge(): MockBridge {
     compactWidgets: ['nowplaying', 'pomodoro'],
     visualizerStyle: 'framed',
     visualizerSensitivity: 1,
-    appearance: { look: 'capsule' },
+    appearance: { look: 'capsule', size: 'normal' },
   };
   const loadSettings = (): Record<string, unknown> => {
     try {

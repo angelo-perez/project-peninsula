@@ -583,7 +583,7 @@ export class Island {
     void patchSettings(this.bridge, { enabledWidgets: ids });
   }
 
-  /** The Appearance page changed how the island looks: draw it at once, then save it (which also tells the host). */
+  /** The Appearance page changed the look or size: draw the look at once, then save it (which also tells the host). */
   private changeAppearance(next: Appearance): void {
     this.appearance = next;
     applyAppearance(this.stage, next);

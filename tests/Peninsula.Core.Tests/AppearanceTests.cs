@@ -27,6 +27,26 @@ public class AppearanceTests
     }
 
     [Theory]
+    [InlineData("""{ "appearance": { "size": "huge" } }""")]
+    [InlineData("""{ "appearance": { "size": null } }""")]
+    [InlineData("""{ "appearance": { "look": "notch" } }""")]
+    public void A_missing_or_unknown_size_is_normal(string json)
+    {
+        var settings = JsonSerializer.Deserialize<AppSettings>(json, BridgeJson.Options)!.Normalized();
+
+        Assert.Equal(IslandAppearance.Normal, settings.Appearance.Size);
+    }
+
+    [Theory]
+    [InlineData("small", 0.85)]
+    [InlineData("normal", 1)]
+    [InlineData("large", 1.2)]
+    public void The_size_sets_how_much_the_island_is_scaled(string size, double scale)
+    {
+        Assert.Equal(scale, new IslandAppearance { Size = size }.Scale());
+    }
+
+    [Theory]
     [InlineData("capsule", false)]
     [InlineData("notch", true)]
     [InlineData("rounded", false)]

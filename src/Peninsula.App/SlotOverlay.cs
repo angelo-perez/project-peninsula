@@ -168,7 +168,7 @@ internal sealed class SlotOverlay
             pen.Freeze();
 
             // Rounded like the pill; a notch has square corners where it joins the screen, and grows away from that side.
-            var radius = Math.Min((_height + (lit ? 2 * Growth : 0)) / 2, _appearance.CornerRadius());
+            var radius = Math.Min((_height + (lit ? 2 * Growth : 0)) / 2, _appearance.CornerRadius() * _appearance.Scale());
             var joins = _appearance.JoinsEdge();
             _shape.Draw(lit ? LitGlass : Glass, pen, joins && !_bottom ? 0 : radius, joins && _bottom ? 0 : radius);
 

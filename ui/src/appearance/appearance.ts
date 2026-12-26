@@ -1,19 +1,26 @@
 /**
- * How the island looks. It is part of the settings (`appearance`); the page draws it through `data-look` on the stage (see
- * the look rules in styles.css), and the host reads the same setting to move its window and draw the drag outlines.
+ * How the island looks and how big it is. It is part of the settings (`appearance`). The page draws the look through
+ * `data-look` on the stage (see the look rules in styles.css); the size is the host's job, which zooms the whole page, so it
+ * cannot be seen in a plain browser. The host also reads the setting to move its window and draw the drag outlines.
  */
 
 /** Keep in step with `IslandAppearance` in Core. */
 export const LOOKS = ['capsule', 'notch', 'rounded'] as const;
 
+export const ISLAND_SIZES = ['small', 'normal', 'large'] as const;
+
 export interface Appearance {
   look: (typeof LOOKS)[number];
+  size: (typeof ISLAND_SIZES)[number];
 }
 
-/** A saved setting as an appearance the page can trust: anything unknown is read as the default (the capsule). */
+/** A saved setting as an appearance the page can trust: anything unknown is read as the default (capsule, normal). */
 export function readAppearance(payload: unknown): Appearance {
   const value = (payload ?? {}) as Partial<Appearance>;
-  return { look: LOOKS.find((look) => look === value.look) ?? 'capsule' };
+  return {
+    look: LOOKS.find((look) => look === value.look) ?? 'capsule',
+    size: ISLAND_SIZES.find((size) => size === value.size) ?? 'normal',
+  };
 }
 
 export function applyAppearance(stage: HTMLElement, appearance: Appearance): void {

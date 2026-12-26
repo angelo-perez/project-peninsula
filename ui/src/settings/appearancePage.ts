@@ -1,4 +1,4 @@
-import { LOOKS, type Appearance } from '../appearance/appearance';
+import { ISLAND_SIZES, LOOKS, type Appearance } from '../appearance/appearance';
 import { button, div, span } from '../dom';
 import type { Disposer } from '../widgets/types';
 
@@ -10,8 +10,9 @@ export interface AppearancePageContext {
 }
 
 const LOOK_NAMES: Record<Appearance['look'], string> = { capsule: 'Capsule', notch: 'Notch', rounded: 'Rounded' };
+const SIZE_NAMES: Record<Appearance['size'], string> = { small: 'Small', normal: 'Normal', large: 'Large' };
 
-/** The Appearance page of the expanded island: how the island looks. Clicks only, like every page. */
+/** The Appearance page of the expanded island: how the island looks and how big it is. Clicks only, like every page. */
 export function renderAppearancePage(root: HTMLElement, context: AppearancePageContext): Disposer {
   const view = div('set');
   const head = div('set-head', view);
@@ -24,6 +25,7 @@ export function renderAppearancePage(root: HTMLElement, context: AppearancePageC
     choices.replaceChildren();
     const appearance = context.current();
     addRow(choices, 'Look', LOOKS, appearance.look, LOOK_NAMES, (look) => context.change({ ...appearance, look }));
+    addRow(choices, 'Size', ISLAND_SIZES, appearance.size, SIZE_NAMES, (size) => context.change({ ...appearance, size }));
   };
 
   const addRow = <T extends string>(
