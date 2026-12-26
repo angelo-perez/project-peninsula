@@ -17,19 +17,22 @@ public sealed record IslandAppearance
 
     public const string Full = "full";
     public const string Mini = "mini";
+    public const string Circle = "circle";
+    public const string Disc = "disc";
+    public const string Wave = "wave";
 
     public static IReadOnlyList<string> Looks { get; } = [Capsule, Notch, Rounded];
 
     public static IReadOnlyList<string> Sizes { get; } = [Small, Normal, Large];
 
-    public static IReadOnlyList<string> Pills { get; } = [Full, Mini];
+    public static IReadOnlyList<string> Pills { get; } = [Full, Mini, Circle, Disc, Wave];
 
     public string Look { get; init; } = Capsule;
 
     public string Size { get; init; } = Normal;
 
     /// <summary>
-    /// How much the closed pill shows. Only the page needs it (it reports the pill's size to the host); it is here so that it
+    /// The closed pill's layout: the full one, or one that shows less. Only the page needs it (it reports the pill's size to the host); it is here so that it
     /// is saved with the rest.
     /// </summary>
     public string Pill { get; init; } = Full;

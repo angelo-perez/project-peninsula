@@ -525,7 +525,7 @@ public partial class MainWindow : Window
             throw new ArgumentException("island.setSize requires { width, height }.");
         }
 
-        _pillWidth = Math.Clamp(size.GetProperty("width").GetDouble(), 64, 900);
+        _pillWidth = Math.Clamp(size.GetProperty("width").GetDouble(), 24, 900); // the circle and disc pills are 38 wide
         _pillHeight = Math.Clamp(size.GetProperty("height").GetDouble(), 4, 700);
 
         // The window only ever grows. Resizing a transparent window while the page animates makes the

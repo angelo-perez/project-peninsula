@@ -1,5 +1,5 @@
 /**
- * How the island looks, how big it is and how much the closed pill shows. It is part of the settings (`appearance`). The page draws the look through
+ * How the island looks, how big it is and the closed pill's layout. It is part of the settings (`appearance`). The page draws the look through
  * `data-look` on the stage (see the look rules in styles.css); the size is the host's job, which zooms the whole page, so it
  * cannot be seen in a plain browser. The host also reads the setting to move its window and draw the drag outlines.
  */
@@ -9,7 +9,7 @@ export const LOOKS = ['capsule', 'notch', 'rounded'] as const;
 
 export const ISLAND_SIZES = ['small', 'normal', 'large'] as const;
 
-export const PILLS = ['full', 'mini'] as const;
+export const PILLS = ['full', 'mini', 'circle', 'disc', 'wave'] as const;
 
 export interface Appearance {
   look: (typeof LOOKS)[number];

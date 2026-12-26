@@ -1,4 +1,4 @@
-/** How long a Mini pill stays wide to show the title of a new track. */
+/** How long a small pill stays wide to show the title of a new track. */
 export const PEEK_MS = 3000;
 
 /**

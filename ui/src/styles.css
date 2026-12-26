@@ -200,19 +200,70 @@ body {
   border-radius: 24px 24px 0 0;
 }
 
-/* A Mini pill (compactSize.ts) shows less. The sizes are MINI_CLOCK, MINI_PLAYER_SIZE and MINI_TIMER_SIZE; the views
-   inside are those minus the pill's 1px borders. The satellite is small already. */
-.island[data-mini='true'] :is(.cc-date, .cc-divider, .npc-text, .tmc-sub) {
+/* The small layouts (compactSize.ts) show less, at the same height as Full: the clock, timer and disc keep their size.
+   The sizes are SMALL_CLOCK, SMALL_TIMER_SIZE and PLAYER_SHAPE_SIZES; the views inside are those minus the pill's 1px
+   borders. The disc and the look are 30px circles, so 3px from the border puts them in the middle of the round ends,
+   with the same space above, below and beside. */
+.island:is([data-pill='mini'], [data-pill='circle'], [data-pill='disc'], [data-pill='wave']) :is(.cc-date, .cc-divider, .npc-text, .tmc-sub) {
   display: none;
 }
 
-.island[data-mini='true'] .npc {
-  width: 86px;
-  justify-content: space-between;
+.island:is([data-pill='mini'], [data-pill='circle'], [data-pill='disc'], [data-pill='wave']) .tmc {
+  justify-content: flex-start;
+  gap: 4px;
+  width: 92px;
+  padding: 0 6px 0 3px;
 }
 
-.island[data-mini='true'] .tmc {
-  width: 94px;
+.island:is([data-pill='mini'], [data-pill='circle'], [data-pill='disc'], [data-pill='wave']) .tmc-text {
+  flex: 1;
+  text-align: center;
+}
+
+.island[data-pill='mini'] .npc {
+  justify-content: space-between;
+  width: 76px;
+  padding: 0 3px;
+}
+
+.island[data-pill='disc'] .npc {
+  width: 36px;
+  padding: 0 3px;
+}
+
+.island[data-pill='wave'] .npc {
+  gap: 10px;
+  width: 138px;
+  padding: 0 11px 0 3px;
+}
+
+/* Circle: the beat rings the disc, so the disc is smaller to leave it room, and the progress ring would only crowd it. */
+.island[data-pill='circle'] .npc {
+  justify-content: center;
+  width: 36px;
+  padding: 0;
+}
+
+.island[data-pill='circle'] .npc-viz {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+}
+
+.island[data-pill='circle'] .npc-disc {
+  z-index: 1;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+
+.island[data-pill='circle'] .npc-ring {
+  display: none;
+}
+
+.island[data-pill='circle'] .npc-placeholder svg {
+  width: 10px;
+  height: 10px;
 }
 
 /* While the island swaps which widget owns the compact pill, the old view fades out first. */

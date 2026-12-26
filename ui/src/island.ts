@@ -1,7 +1,7 @@
 import { applyAppearance, readAppearance, type Appearance } from './appearance/appearance';
 import type { Bridge } from './bridge';
 import type { CompactPins } from './compactPins';
-import { compactPillSize, showsMini, type Claim } from './compactSize';
+import { compactPillSize, pillShape, type Claim, type PillShape } from './compactSize';
 import { button, icon } from './dom';
 import { PAGE_HEIGHT, SATELLITE_GAP, SIZES, TRANSITION_MS, type IslandState, type Size } from './layout';
 import {
@@ -26,7 +26,7 @@ import { renderUpdatesPage } from './settings/updatesPage';
 import { getUpdateStore } from './updates/updateStore';
 import { sameWidgets, type WidgetInfo } from './settings/widgetList';
 import { pickCompactLayout, resolveWidgets, type CompactLayout } from './widgets/registry';
-import type { Disposer, Visibility, Widget } from './widgets/types';
+import type { Disposer, PillShapeSource, Visibility, Widget } from './widgets/types';
 
 /** How long a widget that stopped being active keeps the compact pill, so quick flapping does not make it jump. */
 const COMPACT_RELEASE_DELAY_MS = 1000;
@@ -132,6 +132,19 @@ export class Island {
     },
   };
 
+  private readonly shapeListeners = new Set<(shape: PillShape) => void>();
+  private shownShape: PillShape = 'full';
+  /** Handed to compact views: the layout the pill has right now. */
+  private readonly compactShape: PillShapeSource = {
+    get: () => this.shownShape,
+    subscribe: (listener) => {
+      this.shapeListeners.add(listener);
+      return () => {
+        this.shapeListeners.delete(listener);
+      };
+    },
+  };
+
   constructor(
     private readonly root: HTMLElement,
     private readonly bridge: Bridge,
@@ -223,15 +236,23 @@ export class Island {
     return pickCompactLayout(this.widgets, this.active, this.pins.ids);
   }
 
-  /** The pill alone: the compact size depends on which widget owns it, and on whether it is Mini. */
+  /** The pill alone: the compact size depends on which widget owns it, and on the layout. */
   private pillSize(state: IslandState): Size {
-    return state === 'compact' ? compactPillSize(this.layout.main?.compact, this.isMini()) : SIZES[state];
+    return state === 'compact' ? compactPillSize(this.layout.main?.compact, this.wantedShape()) : SIZES[state];
   }
 
-  /** Whether the closed pill shows its short form right now (see compactSize.ts). */
-  private isMini(): boolean {
+  /** The layout the closed pill should have right now (see compactSize.ts). */
+  private wantedShape(): PillShape {
     const owner = this.layout.main;
-    return showsMini(this.appearance.pill, owner && this.active.get(owner.id));
+    return pillShape(this.appearance.pill, owner && this.active.get(owner.id));
+  }
+
+  private applyShape(): void {
+    const shape = this.wantedShape();
+    this.pill.dataset.pill = shape;
+    if (shape === this.shownShape) return;
+    this.shownShape = shape;
+    this.shapeListeners.forEach((listener) => listener(shape));
   }
 
   /** The small pill beside the main one, when there is one (compact only). */
@@ -307,7 +328,7 @@ export class Island {
     this.pill.style.width = `${pill.width}px`;
     this.pill.style.height = `${pill.height}px`;
     this.pill.dataset.state = state;
-    this.pill.dataset.mini = String(this.isMini());
+    this.applyShape();
     this.applySatellite(this.satelliteSize(state));
     this.setCompactVisible(state === 'compact');
 
@@ -350,8 +371,8 @@ export class Island {
     const next = this.computeLayout();
     clearTimeout(this.releaseTimer);
     if (next.main === this.layout.main && next.satellite === this.layout.satellite) {
-      // Same owner, but a Mini pill may have something to show in full now, or be done showing it.
-      if (this.state === 'compact' && String(this.isMini()) !== this.pill.dataset.mini) void this.present('compact');
+      // Same owner, but a small pill may have something to show in full now, or be done showing it.
+      if (this.state === 'compact' && this.wantedShape() !== this.shownShape) void this.present('compact');
       return;
     }
 
@@ -401,7 +422,7 @@ export class Island {
     this.compactEl.replaceChildren();
     const owner = this.layout.main;
     if (!owner) return;
-    this.compactDisposers.push(owner.renderCompact(this.compactEl, { bridge: this.bridge, visibility: this.compactVisibility }));
+    this.compactDisposers.push(owner.renderCompact(this.compactEl, { bridge: this.bridge, visibility: this.compactVisibility, shape: this.compactShape }));
   }
 
   private mountSatellite(): void {

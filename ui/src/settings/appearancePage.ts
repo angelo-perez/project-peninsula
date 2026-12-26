@@ -11,9 +11,9 @@ export interface AppearancePageContext {
 
 const LOOK_NAMES: Record<Appearance['look'], string> = { capsule: 'Capsule', notch: 'Notch', rounded: 'Rounded' };
 const SIZE_NAMES: Record<Appearance['size'], string> = { small: 'Small', normal: 'Normal', large: 'Large' };
-const PILL_NAMES: Record<Appearance['pill'], string> = { full: 'Full', mini: 'Mini' };
+const PILL_NAMES: Record<Appearance['pill'], string> = { full: 'Full', mini: 'Mini', circle: 'Circle', disc: 'Disc', wave: 'Wave' };
 
-/** The Appearance page of the expanded island: how the island looks, how big it is and how much the closed pill shows. Clicks only, like every page. */
+/** The Appearance page of the expanded island: how the island looks, how big it is and the closed pill's layout. Clicks only, like every page. */
 export function renderAppearancePage(root: HTMLElement, context: AppearancePageContext): Disposer {
   const view = div('set');
   const head = div('set-head', view);

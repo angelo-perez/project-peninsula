@@ -1,9 +1,12 @@
 import { button, div, icon, SVG_NS } from '../dom';
 import { getSpectrumStore, type SpectrumSnapshot } from './spectrumStore';
+import type { PillShape } from '../compactSize';
 import {
+  createBarsCanvas,
   createVisualizerCanvas,
   DEFAULT_VISUALIZER,
   FLAT_LEVELS,
+  ringStyle,
   simLevels,
   smoothLevels,
   STILL_LEVELS,
@@ -127,8 +130,32 @@ export function marqueeSpec(textWidth: number, boxWidth: number): { shift: numbe
 
 /** Size of the compact player pill. Keep in sync with `.npc` in styles.css. */
 const COMPACT_PLAYER_SIZE = { width: 208, height: 38 } as const;
-/** The Mini player: the disc and the visualizer. Keep in sync with the `data-mini` rules in styles.css. */
-const MINI_PLAYER_SIZE = { width: 88, height: 38 } as const;
+/** The player in the small layouts. Keep in sync with the `data-pill` rules in styles.css. */
+const PLAYER_SHAPE_SIZES = {
+  // The disc and the look concentric with the pill's round ends: 3px inside the border, 10px between them.
+  mini: { width: 78, height: 38 },
+  circle: { width: 38, height: 38 },
+  disc: { width: 38, height: 38 },
+  wave: { width: 140, height: 38 },
+} as const;
+
+/** What draws the beat in each layout; the disc alone has nothing, so it never listens to the audio. */
+function createCompactViz(shape: PillShape): ReturnType<typeof createVisualizerCanvas> | undefined {
+  switch (shape) {
+    case 'full':
+    case 'mini':
+      return createVisualizerCanvas();
+    case 'wave':
+      return createBarsCanvas(16, 84, 20);
+    case 'circle': {
+      // The pill's height inside its borders, with the disc on top of the middle.
+      const ring = createVisualizerCanvas(36);
+      return { canvas: ring.canvas, draw: (style, levels, t, color) => ring.draw(ringStyle(style), levels, t, color) };
+    }
+    case 'disc':
+      return undefined;
+  }
+}
 
 const ICONS = {
   previous: 'M6 6h2v12H6zM9.5 12l8.5 6V6z',
@@ -151,9 +178,9 @@ export const nowPlayingWidget: Widget = {
     label: 'music',
     priority: 10,
     size: COMPACT_PLAYER_SIZE,
-    miniSize: MINI_PLAYER_SIZE,
+    shapeSizes: PLAYER_SHAPE_SIZES,
     observe: ({ bridge }, setActive) => {
-      // A new track (or music starting) is worth a look at its title, even on a Mini pill.
+      // A new track (or music starting) is worth a look at its title, even on a small pill.
       let active = false;
       const peek = createPeek(() => setActive(active, { wide: false }));
       const unsubscribe = getMediaStore(bridge).subscribe((snapshot) => {
@@ -168,7 +195,7 @@ export const nowPlayingWidget: Widget = {
   },
 
   /** The compact player pill: spinning disc with a progress ring, scrolling title, equalizer. */
-  renderCompact(root, { bridge, visibility }) {
+  renderCompact(root, { bridge, visibility, shape }) {
     const view = div('npc');
 
     const disc = div('npc-disc', view);
@@ -208,13 +235,13 @@ export const nowPlayingWidget: Widget = {
     title.append(titleText);
     const sub = div('npc-sub', text);
 
-    // The visualizer mirrors the disc on the other side of the pill. Its look is the user's choice (see
-    // visualizer.ts); real audio drives it when the host can supply a spectrum, see setMode.
-    const viz = createVisualizerCanvas();
-    viz.canvas.className = 'npc-viz';
-    view.append(viz.canvas);
-
     root.replaceChildren(view);
+
+    // The visualizer mirrors the disc on the other side of the pill. Its look is the user's choice (see
+    // visualizer.ts) and its form follows the pill's layout; real audio drives it when the host can supply a
+    // spectrum, see setMode.
+    let layout: PillShape = 'full';
+    let viz: ReturnType<typeof createVisualizerCanvas> | undefined;
 
     let lastKey = '';
     let ticker: ReturnType<typeof setInterval> | undefined;
@@ -235,7 +262,7 @@ export const nowPlayingWidget: Widget = {
     let vizFrame: number | undefined;
     let vizLastAt = 0;
 
-    const drawViz = (now: number): void => viz.draw(vizStyle, vizShown, now / 1000, vizColor);
+    const drawViz = (now: number): void => viz?.draw(vizStyle, vizShown, now / 1000, vizColor);
 
     /** One animation frame (about 30 a second). Goes on while the levels move and stops once they have settled. */
     const vizStep = (now: number): void => {
@@ -278,14 +305,14 @@ export const nowPlayingWidget: Widget = {
       else if (playing && snapshot?.available === false) mode = 'sim';
 
       vizMode = mode;
-      viz.canvas.dataset.mode = mode;
+      if (viz) viz.canvas.dataset.mode = mode;
       vizTarget = mode === 'live' ? (snapshot?.bands ?? FLAT_LEVELS) : mode === 'still' ? STILL_LEVELS : FLAT_LEVELS;
       refreshViz();
     };
 
     /** Listen to the audio only while the visualizer is on screen, moving, and allowed to. */
     const syncSpectrum = (): void => {
-      const wanted = latest?.state?.isPlaying === true && visible && !reducedMotion.matches;
+      const wanted = latest?.state?.isPlaying === true && visible && !reducedMotion.matches && viz !== undefined;
       if (wanted && !releaseSpectrum) {
         releaseSpectrum = spectrum.acquire(setMode);
       } else if (!wanted && releaseSpectrum) {
@@ -299,6 +326,22 @@ export const nowPlayingWidget: Widget = {
       visible = nowVisible;
       syncSpectrum();
     });
+
+    /** Swaps the canvas for the one the layout draws the beat on. */
+    const setLayout = (next: PillShape): void => {
+      layout = next;
+      viz?.canvas.remove();
+      viz = createCompactViz(layout);
+      if (viz) {
+        viz.canvas.className = 'npc-viz';
+        viz.canvas.dataset.mode = vizMode;
+        view.append(viz.canvas);
+      }
+      syncSpectrum();
+      refreshViz();
+    };
+    setLayout(shape?.get() ?? 'full');
+    const stopWatchingShape = shape?.subscribe(setLayout);
 
     const paintRing = (): void => {
       const state = latest?.state;
@@ -321,7 +364,7 @@ export const nowPlayingWidget: Widget = {
       });
     };
 
-    // A Mini pill hides the title, so it cannot be measured then: fit it again whenever its box gets a width.
+    // A small pill hides the title, so it cannot be measured then: fit it again whenever its box gets a width.
     const titleResized = new ResizeObserver(() => {
       title.classList.remove('npc-scroll');
       measureTitle();
@@ -390,6 +433,7 @@ export const nowPlayingWidget: Widget = {
       if (vizFrame !== undefined) cancelAnimationFrame(vizFrame);
       stopWatchingStyle();
       stopWatchingVisibility?.();
+      stopWatchingShape?.();
       unsubscribe();
     };
   },

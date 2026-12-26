@@ -51,7 +51,10 @@ public class AppearanceTests
     [InlineData("""{ "appearance": { "pill": null } }""", "full")]
     [InlineData("""{ "appearance": { "look": "notch" } }""", "full")]
     [InlineData("""{ "appearance": { "pill": "mini" } }""", "mini")]
-    public void The_pill_is_full_unless_mini_is_saved(string json, string pill)
+    [InlineData("""{ "appearance": { "pill": "circle" } }""", "circle")]
+    [InlineData("""{ "appearance": { "pill": "disc" } }""", "disc")]
+    [InlineData("""{ "appearance": { "pill": "wave" } }""", "wave")]
+    public void The_pill_is_full_unless_another_layout_is_saved(string json, string pill)
     {
         var settings = JsonSerializer.Deserialize<AppSettings>(json, BridgeJson.Options)!.Normalized();
 
