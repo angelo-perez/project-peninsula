@@ -3,11 +3,13 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 using Peninsula.Core;
 using Peninsula.Core.Bridge;
 using Peninsula.Core.Input;
 using Peninsula.Core.Media;
+using Peninsula.Core.Placement;
 using Peninsula.Core.Platform;
 using Peninsula.Core.Pomodoro;
 using Peninsula.Core.Updates;
@@ -15,12 +17,11 @@ using Peninsula.Core.Updates;
 namespace Peninsula.App;
 
 /// <summary>
-/// A borderless, always-on-top, non-activating window at the top centre of the primary screen that
+/// A borderless, always-on-top, non-activating window, locked to a screen slot (see <see cref="PlacementService"/>), that
 /// hosts the TypeScript island UI in WebView2 and relays messages to <see cref="PeninsulaApp"/>.
 /// </summary>
 public partial class MainWindow : Window
 {
-    private const double TopMargin = 8;
     private const string VirtualHost = "peninsula.app";
 
     private readonly PeninsulaApp _core;
@@ -31,6 +32,7 @@ public partial class MainWindow : Window
     private bool _clickThrough = true; // starts click-through: only the expanded island takes real clicks
     private float[]? _latestBands;
     private int _spectrumPosting;
+    private readonly DispatcherTimer _screensChanged; // screen and taskbar changes arrive in bursts
 
     public MainWindow(PeninsulaApp core, IFullscreenMonitor fullscreen)
     {
@@ -42,6 +44,15 @@ public partial class MainWindow : Window
         // Window-specific handlers live here because they need the window; everything else is in Core.
         _core.Router.Register("island.setSize", SetSize);
         _core.Router.Register("island.setInteractive", SetInteractive);
+
+        _screensChanged = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        _screensChanged.Tick += (_, _) =>
+        {
+            _screensChanged.Stop();
+            _core.Placement.RefreshMonitors();
+        };
+        _core.Placement.Changed += OnPlacementChanged;
+        DpiChanged += (_, _) => Dispatcher.BeginInvoke(ApplyPlacement);
 
         SourceInitialized += OnSourceInitialized;
         Loaded += async (_, _) => await InitializeWebViewAsync();
@@ -55,6 +66,8 @@ public partial class MainWindow : Window
         _core.Shortcuts.ActionTriggered += (_, action) => Dispatcher.BeginInvoke(() => RunShortcut(action));
         Closed += (_, _) =>
         {
+            _screensChanged.Stop();
+            _core.Placement.Changed -= OnPlacementChanged;
             _fullscreen.FullscreenChanged -= OnFullscreenChanged;
             _core.Media.Changed -= OnMediaChanged;
             _core.Spectrum.Frame -= OnSpectrumFrame;
@@ -109,10 +122,24 @@ public partial class MainWindow : Window
     private void OnSourceInitialized(object? sender, EventArgs e)
     {
         ApplyExtendedStyle();
-        PositionAtTopCenter();
+        ApplyPlacement();
+        HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(OnWindowMessage);
         // WPF caches window styles and rewrites them while it finishes showing the window, which can
         // silently drop WS_EX_TRANSPARENT. Re-assert ours once it is done.
         ContentRendered += (_, _) => ApplyExtendedStyle();
+    }
+
+    /// <summary>A screen was plugged in or out, changed resolution or scale, or the taskbar moved.</summary>
+    private nint OnWindowMessage(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
+    {
+        if (message == NativeMethods.WmDisplayChange
+            || (message == NativeMethods.WmSettingChange && wParam == NativeMethods.SpiSetWorkArea))
+        {
+            _screensChanged.Stop();
+            _screensChanged.Start();
+        }
+
+        return 0;
     }
 
     /// <summary>
@@ -153,13 +180,14 @@ public partial class MainWindow : Window
             return default;
         }
 
-        // The window is larger than the pill (it is sized once, for the expanded island), and the pill is
-        // centred at its top edge. Convert the pill's size from device-independent to physical pixels.
+        // The window is larger than the pill (it is sized once, for the expanded island), and the page draws the pill
+        // against the side of the window that faces the slot. Convert the pill's size to physical pixels first.
         var dpi = VisualTreeHelper.GetDpi(this);
-        var pillWidth = (int)Math.Round(_pillWidth * dpi.DpiScaleX);
-        var pillHeight = (int)Math.Round(_pillHeight * dpi.DpiScaleY);
-        var left = rect.Left + ((rect.Right - rect.Left) - pillWidth) / 2;
-        return new ScreenRect(left, rect.Top, left + pillWidth, rect.Top + pillHeight);
+        return PlacementCalculator.PillRect(
+            new ScreenRect(rect.Left, rect.Top, rect.Right, rect.Bottom),
+            (int)Math.Round(_pillWidth * dpi.DpiScaleX),
+            (int)Math.Round(_pillHeight * dpi.DpiScaleY),
+            _core.Placement.Current);
     }
 
     /// <summary>Hides the island completely, or brings it back as a compact pill.</summary>
@@ -176,6 +204,7 @@ public partial class MainWindow : Window
         else
         {
             Show();
+            ApplyPlacement();
             ApplyExtendedStyle();
             _core.Spectrum.SetHostVisible(true);
         }
@@ -256,11 +285,49 @@ public partial class MainWindow : Window
     private void PostEvent(string channel, object payload) =>
         WebView.CoreWebView2?.PostWebMessageAsJson(BridgeRouter.CreateEvent(channel, payload));
 
-    private void PositionAtTopCenter()
+    /// <summary>
+    /// Moves the window into its slot. Works in physical pixels through <c>SetWindowPos</c>, because WPF's <c>Left</c> and
+    /// <c>Top</c> are unreliable across screens with different scaling.
+    /// </summary>
+    private void ApplyPlacement()
     {
-        Left = (SystemParameters.PrimaryScreenWidth - Width) / 2;
-        Top = TopMargin;
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == 0 || _core.Placement.Monitor is not { } monitor || !NativeMethods.GetWindowRect(hwnd, out var rect))
+        {
+            return;
+        }
+
+        // Coming from another screen, go to the middle of the new one first: WPF then resizes the window to that screen's
+        // scale, and the slot is worked out from the size the window really has there.
+        if (!monitor.Bounds.Contains((rect.Left + rect.Right) / 2, (rect.Top + rect.Bottom) / 2))
+        {
+            MoveTo(hwnd, (monitor.WorkArea.Left + monitor.WorkArea.Right) / 2, (monitor.WorkArea.Top + monitor.WorkArea.Bottom) / 2);
+            if (!NativeMethods.GetWindowRect(hwnd, out rect))
+            {
+                return;
+            }
+        }
+
+        var (x, y) = PlacementCalculator.WindowOrigin(
+            monitor, rect.Right - rect.Left, rect.Bottom - rect.Top, _core.Placement.Current);
+        if (x != rect.Left || y != rect.Top)
+        {
+            MoveTo(hwnd, x, y);
+        }
     }
+
+    private static void MoveTo(nint hwnd, int x, int y) =>
+        NativeMethods.SetWindowPos(
+            hwnd, 0, x, y, 0, 0, NativeMethods.SwpNoSize | NativeMethods.SwpNoZOrder | NativeMethods.SwpNoActivate);
+
+    /// <summary>The slot or the screens changed (raised on any thread): move, tell the page, and look at fullscreen again.</summary>
+    private void OnPlacementChanged(object? sender, EventArgs e) =>
+        Dispatcher.InvokeAsync(() =>
+        {
+            ApplyPlacement();
+            WebView.CoreWebView2?.PostWebMessageAsJson(PlacementBridge.CreateChangedEvent(_core.Placement));
+            PostFullscreen();
+        });
 
     private object? SetSize(JsonElement? payload)
     {
@@ -282,7 +349,7 @@ public partial class MainWindow : Window
             Height = _windowHeight;
         }
 
-        PositionAtTopCenter();
+        ApplyPlacement();
         ApplyExtendedStyle();
         return null;
     }
@@ -369,7 +436,13 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnFullscreenChanged(object? sender, bool active) =>
-        Dispatcher.InvokeAsync(() => WebView.CoreWebView2?.PostWebMessageAsJson(
-            BridgeRouter.CreateEvent("host.fullscreenChanged", new { active })));
+    private void OnFullscreenChanged(object? sender, bool active) => Dispatcher.InvokeAsync(PostFullscreen);
+
+    /// <summary>Only a fullscreen app on the island's own screen makes it tuck away.</summary>
+    private void PostFullscreen()
+    {
+        var active = PlacementCalculator.IsCoveredByFullscreen(
+            _fullscreen.IsFullscreenAppActive, _fullscreen.FullscreenMonitorId, _core.Placement.Monitor?.Id);
+        PostEvent("host.fullscreenChanged", new { active });
+    }
 }

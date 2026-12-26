@@ -3,6 +3,7 @@ using System.Text.Json;
 using Peninsula.Core.Audio;
 using Peninsula.Core.Bridge;
 using Peninsula.Core.Input;
+using Peninsula.Core.Placement;
 using Peninsula.Core.Media;
 using Peninsula.Core.Platform;
 using Peninsula.Core.Pomodoro;
@@ -24,6 +25,7 @@ public sealed class PeninsulaApp
     /// <param name="updatePlatform">Downloads and starts updates; omitted means updates are not supported on this host.</param>
     /// <param name="hotkeys">Registers the global shortcuts; omitted means shortcuts are accepted but never pressed.</param>
     /// <param name="shortcutRecorder">Lets the user pick a shortcut by pressing it; omitted means the page cannot record.</param>
+    /// <param name="monitors">Lists the screens for placing the island; omitted means there is nothing to choose.</param>
     /// <param name="timeProvider">The clock the Pomodoro timer uses; tests pass a manual one.</param>
     public PeninsulaApp(
         ISettingsStore settingsStore,
@@ -34,6 +36,7 @@ public sealed class PeninsulaApp
         IUpdatePlatform? updatePlatform = null,
         IHotkeyService? hotkeys = null,
         IShortcutRecorder? shortcutRecorder = null,
+        IMonitorProvider? monitors = null,
         TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(settingsStore);
@@ -73,6 +76,9 @@ public sealed class PeninsulaApp
             }
         };
 
+        Placement = new PlacementService(monitors ?? new NullMonitorProvider());
+        PlacementBridge.Register(Router, Placement, settingsStore);
+
         Router.Register("app.getInfo", _ => new
         {
             name = "Peninsula",
@@ -100,6 +106,7 @@ public sealed class PeninsulaApp
             autostart.SetEnabled(next.StartWithWindows);
             await settingsStore.SaveAsync(next, ct).ConfigureAwait(false);
             Shortcuts.Apply(next.Shortcuts);
+            Placement.Apply(next.Placement);
             return next;
         });
     }
@@ -122,6 +129,12 @@ public sealed class PeninsulaApp
         ArgumentNullException.ThrowIfNull(settings);
         Shortcuts.Apply(settings.Shortcuts);
     }
+
+    /// <summary>
+    /// Where the island sits. The host applies the saved slot at startup, moves its window when
+    /// <see cref="PlacementService.Changed"/> fires and posts <c>placement.changed</c>.
+    /// </summary>
+    public PlacementService Placement { get; }
 
     /// <summary>Starts the timer, or pauses it while it runs. The saved lengths are applied first, like every timer command does.</summary>
     private async Task TogglePomodoroAsync(ISettingsStore settingsStore)
