@@ -3,7 +3,6 @@
  * src/Peninsula.Core/Bridge/BridgeMessage.cs: one JSON object per message.
  */
 
-import { createMockPlacement } from './placement/mockHost';
 import { createMockShortcuts } from './shortcuts/mockHost';
 
 export interface BridgeMessage {
@@ -287,13 +286,12 @@ export function createMockBridge(): MockBridge {
   ];
   // Keyboard shortcuts: the page can be tried here, with a fake recorder and the host's refusal rules (shortcuts/mockHost.ts).
   const shortcuts = createMockShortcuts(emit, mockWidgets, storage);
-  const placement = createMockPlacement(emit, storage);
 
   const handlers: Record<string, (payload: unknown) => unknown> = {
     'app.getInfo': () => ({ name: 'Peninsula (browser mock)', version: '0.0.0-dev' }),
     'widgets.list': () => mockWidgets,
+    'placement.getState': () => ({ edge: 'top', align: 'center' }), // no slots to drag to in a browser
     ...shortcuts.handlers,
-    ...placement.handlers,
     'settings.get': () => ({ ...mockSettings }),
     'update.getState': () => updateState,
     'update.check': () => {

@@ -33,6 +33,9 @@ public partial class MainWindow : Window
     private float[]? _latestBands;
     private int _spectrumPosting;
     private readonly DispatcherTimer _screensChanged; // screen and taskbar changes arrive in bursts
+    private Point? _grab;          // set while the island is dragged: where the pointer holds the window (DIPs)
+    private ScreenPoint _dragAt;   // the pointer's latest position during a drag
+    private bool _dragQueued;
 
     public MainWindow(PeninsulaApp core, IFullscreenMonitor fullscreen)
     {
@@ -163,13 +166,67 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>Wires the global click source: middle click toggles, outside clicks dismiss.</summary>
+    /// <summary>Wires the global click source: middle click toggles, middle drag moves, outside clicks dismiss.</summary>
     public void AttachPointerSource(IPointerGestureSource source)
     {
         _pointer = source;
         source.ToggleRequested += (_, _) => Dispatcher.BeginInvoke(() => PostEvent("host.toggleRequested"));
         source.DismissRequested += (_, _) => Dispatcher.BeginInvoke(() => PostEvent("host.dismissRequested"));
+        source.DragStarted += OnDragStarted;
+        source.DragMoved += OnDragMoved;
+        source.DragEnded += OnDragEnded;
     }
+
+    /// <summary>Remembers where on the window the drag took hold, in DIPs so it survives a change of scale.</summary>
+    private void OnDragStarted(object? sender, ScreenPoint press)
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == 0 || !NativeMethods.GetWindowRect(hwnd, out var rect))
+        {
+            return;
+        }
+
+        var dpi = VisualTreeHelper.GetDpi(this);
+        _grab = new Point((press.X - rect.Left) / dpi.DpiScaleX, (press.Y - rect.Top) / dpi.DpiScaleY);
+    }
+
+    /// <summary>
+    /// Called from inside the mouse hook, which must return quickly, so the move itself is queued. Only the newest position
+    /// matters: moves that arrive before it has run replace it.
+    /// </summary>
+    private void OnDragMoved(object? sender, ScreenPoint at)
+    {
+        _dragAt = at;
+        if (_dragQueued)
+        {
+            return;
+        }
+
+        _dragQueued = true;
+        Dispatcher.BeginInvoke(FollowPointer);
+    }
+
+    private void FollowPointer()
+    {
+        _dragQueued = false;
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (_grab is not { } grab || hwnd == 0)
+        {
+            return;
+        }
+
+        var dpi = VisualTreeHelper.GetDpi(this);
+        MoveTo(hwnd, _dragAt.X - (int)Math.Round(grab.X * dpi.DpiScaleX), _dragAt.Y - (int)Math.Round(grab.Y * dpi.DpiScaleY));
+    }
+
+    /// <summary>Queued like the moves, so that it runs after the last of them.</summary>
+    private void OnDragEnded(object? sender, ScreenPoint at) =>
+        Dispatcher.BeginInvoke(() =>
+        {
+            _grab = null;
+            _ = _core.DropIslandAsync(at); // picks the slot at once, saves in the background
+            ApplyPlacement(); // also when the slot is the one it was in, or the window would stay where it was let go
+        });
 
     /// <summary>The window rectangle in screen pixels, or empty while hidden (so the mouse hook ignores it).</summary>
     public ScreenRect GetScreenBounds()
@@ -291,8 +348,11 @@ public partial class MainWindow : Window
     /// </summary>
     private void ApplyPlacement()
     {
+        // While the island is being dragged the pointer decides where it is: a change of scale or of the pill's size on the
+        // way must not snap it back.
         var hwnd = new WindowInteropHelper(this).Handle;
-        if (hwnd == 0 || _core.Placement.Monitor is not { } monitor || !NativeMethods.GetWindowRect(hwnd, out var rect))
+        if (_grab is not null || hwnd == 0 || _core.Placement.Monitor is not { } monitor
+            || !NativeMethods.GetWindowRect(hwnd, out var rect))
         {
             return;
         }

@@ -19,6 +19,8 @@ namespace Peninsula.Core;
 /// </summary>
 public sealed class PeninsulaApp
 {
+    private readonly ISettingsStore _settingsStore;
+
     /// <param name="media">The platform's media session service; omitted means nothing is ever playing.</param>
     /// <param name="spectrum">The platform's audio spectrum source; omitted means the bars use a plain animation.</param>
     /// <param name="alertSound">Plays the Pomodoro chime; omitted means the timer is silent.</param>
@@ -77,7 +79,8 @@ public sealed class PeninsulaApp
         };
 
         Placement = new PlacementService(monitors ?? new NullMonitorProvider());
-        PlacementBridge.Register(Router, Placement, settingsStore);
+        PlacementBridge.Register(Router, Placement);
+        _settingsStore = settingsStore;
 
         Router.Register("app.getInfo", _ => new
         {
@@ -135,6 +138,22 @@ public sealed class PeninsulaApp
     /// <see cref="PlacementService.Changed"/> fires and posts <c>placement.changed</c>.
     /// </summary>
     public PlacementService Placement { get; }
+
+    /// <summary>
+    /// The user let go of the island at <paramref name="point"/> (screen pixels): it goes to the nearest slot, which is saved.
+    /// The slot applies before this first awaits, so the host can move its window straight away.
+    /// </summary>
+    public async Task DropIslandAsync(ScreenPoint point)
+    {
+        if (PlacementCalculator.Nearest(Placement.Monitors, point) is not { } next)
+        {
+            return;
+        }
+
+        Placement.Apply(next);
+        var saved = await _settingsStore.LoadAsync().ConfigureAwait(false);
+        await _settingsStore.SaveAsync(saved with { Placement = next }).ConfigureAwait(false);
+    }
 
     /// <summary>Starts the timer, or pauses it while it runs. The saved lengths are applied first, like every timer command does.</summary>
     private async Task TogglePomodoroAsync(ISettingsStore settingsStore)

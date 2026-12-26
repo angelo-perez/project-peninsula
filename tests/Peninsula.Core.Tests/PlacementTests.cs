@@ -173,7 +173,7 @@ public class PlacementBridgeTests
     }
 
     [Fact]
-    public async Task State_lists_the_screens_and_the_one_in_use()
+    public async Task State_says_which_side_to_draw_against()
     {
         var (app, _, _) = Create();
 
@@ -181,61 +181,30 @@ public class PlacementBridgeTests
 
         Assert.Equal("top", state.GetProperty("edge").GetString());
         Assert.Equal("center", state.GetProperty("align").GetString());
-        Assert.Equal("main", state.GetProperty("monitorId").GetString());
-        var side = state.GetProperty("monitors")[1];
-        Assert.Equal(3840, side.GetProperty("width").GetInt32());
-        Assert.Equal(1.5, side.GetProperty("scale").GetDouble());
     }
 
     [Fact]
-    public async Task Set_applies_saves_and_announces()
+    public async Task A_drop_applies_saves_and_announces()
     {
         var (app, store, _) = Create();
         var changes = 0;
         app.Placement.Changed += (_, _) => changes++;
 
-        var response = await Call(app, "placement.set", """{"edge":"bottom","align":"end","monitorId":"side"}""");
+        await app.DropIslandAsync(new ScreenPoint(5700, 2000));
 
-        Assert.Null(response.Error);
         Assert.Equal(1, changes);
-        Assert.Equal(("bottom", "end", "side"), (store.Current.Placement.Edge, store.Current.Placement.Align, store.Current.Placement.Monitor));
-    }
-
-    [Fact]
-    public async Task Missing_fields_stay_and_choosing_the_primary_screen_follows_it()
-    {
-        var (app, store, _) = Create();
-        await Call(app, "placement.set", """{"align":"start","monitorId":"side"}""");
-
-        await Call(app, "placement.set", """{"monitorId":"main"}""");
-
-        Assert.Equal("start", store.Current.Placement.Align);
-        Assert.Null(store.Current.Placement.Monitor);
-    }
-
-    [Theory]
-    [InlineData("""{"edge":"left"}""")]
-    [InlineData("""{"align":"middle"}""")]
-    [InlineData("""{"monitorId":"gone"}""")]
-    public async Task Bad_requests_are_errors_and_save_nothing(string payload)
-    {
-        var (app, store, _) = Create();
-
-        var response = await Call(app, "placement.set", payload);
-
-        Assert.NotNull(response.Error);
-        Assert.Equal(new IslandPlacement(), store.Current.Placement);
+        Assert.Equal(new IslandPlacement { Edge = "bottom", Align = "end", Monitor = "side" }, store.Current.Placement);
     }
 
     [Fact]
     public async Task An_unplugged_screen_is_remembered_while_the_primary_stands_in()
     {
         var (app, store, monitors) = Create();
-        await Call(app, "placement.set", """{"monitorId":"side"}""");
+        await app.DropIslandAsync(new ScreenPoint(3000, 0));
 
         monitors.Monitors.RemoveAt(1);
 
-        Assert.Equal("main", (await Call(app, "placement.getState")).Payload!.Value.GetProperty("monitorId").GetString());
+        Assert.Equal("main", app.Placement.Monitor!.Id);
         Assert.Equal("side", store.Current.Placement.Monitor);
     }
 
@@ -247,5 +216,47 @@ public class PlacementBridgeTests
         await Call(app, "settings.update", """{"placement":{"edge":"bottom","align":"start"}}""");
 
         Assert.Equal(("bottom", "start"), (app.Placement.Current.Edge, app.Placement.Current.Align));
+    }
+}
+
+public class PlacementDropTests
+{
+    // The primary screen, and a 4K one at 150% to its left.
+    private static readonly MonitorInfo Primary =
+        new("main", "Display 1", new ScreenRect(0, 0, 1920, 1080), new ScreenRect(0, 0, 1920, 1040), 1, true);
+
+    private static readonly MonitorInfo Left =
+        new("left", "Display 2", new ScreenRect(-3840, 0, 0, 2160), new ScreenRect(-3840, 0, 0, 2100), 1.5, false);
+
+    [Theory]
+    [InlineData(0, 0, "top", "start", null)]
+    [InlineData(479, 519, "top", "start", null)]
+    [InlineData(480, 519, "top", "center", null)]
+    [InlineData(1440, 520, "bottom", "center", null)]
+    [InlineData(1441, 900, "bottom", "end", null)]
+    [InlineData(-3000, 100, "top", "start", "left")]
+    [InlineData(-1920, 2000, "bottom", "center", "left")]
+    [InlineData(-10, 100, "top", "end", "left")]
+    public void A_drop_picks_the_nearest_slot_of_the_screen_under_the_pointer(int x, int y, string edge, string align, string? monitor)
+    {
+        var placement = PlacementCalculator.Nearest([Primary, Left], new ScreenPoint(x, y));
+
+        Assert.Equal(new IslandPlacement { Edge = edge, Align = align, Monitor = monitor }, placement);
+    }
+
+    [Theory]
+    [InlineData(2000, -5, "top", "end")] // the mouse hook can report points just past a screen's edge
+    [InlineData(500, 1100, "bottom", "center")]
+    public void A_point_outside_every_screen_uses_the_closest_one(int x, int y, string edge, string align)
+    {
+        var placement = PlacementCalculator.Nearest([Primary, Left], new ScreenPoint(x, y));
+
+        Assert.Equal(new IslandPlacement { Edge = edge, Align = align }, placement);
+    }
+
+    [Fact]
+    public void No_screen_means_no_slot()
+    {
+        Assert.Null(PlacementCalculator.Nearest([], new ScreenPoint(0, 0)));
     }
 }

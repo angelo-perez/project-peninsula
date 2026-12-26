@@ -55,6 +55,39 @@ public static class PlacementCalculator
     }
 
     /// <summary>
+    /// The slot a drag ends in: on the screen under the pointer, the top or bottom half, and whichever of left, middle and right
+    /// is closest (so the lines are a quarter of the way in from each side). Null only when there is no screen at all.
+    /// </summary>
+    public static IslandPlacement? Nearest(IReadOnlyList<MonitorInfo> monitors, ScreenPoint point)
+    {
+        ArgumentNullException.ThrowIfNull(monitors);
+        if (monitors.Count == 0)
+        {
+            return null;
+        }
+
+        // The mouse hook can report a point just outside every screen while the pointer is pushed against an edge.
+        var monitor = monitors.MinBy(candidate => DistanceSquared(candidate.Bounds, point))!;
+        var area = monitor.WorkArea;
+        var across = (double)(point.X - area.Left) / (area.Right - area.Left);
+        return new IslandPlacement
+        {
+            Edge = point.Y < (area.Top + area.Bottom) / 2 ? IslandPlacement.Top : IslandPlacement.Bottom,
+            Align = across < 0.25 ? IslandPlacement.Start : across > 0.75 ? IslandPlacement.End : IslandPlacement.Center,
+
+            // The primary screen means "wherever the primary is", so it keeps working when docking swaps it.
+            Monitor = monitor.IsPrimary ? null : monitor.Id,
+        };
+    }
+
+    private static long DistanceSquared(ScreenRect screen, ScreenPoint point)
+    {
+        long dx = Math.Max(Math.Max(screen.Left - point.X, point.X - (screen.Right - 1)), 0);
+        long dy = Math.Max(Math.Max(screen.Top - point.Y, point.Y - (screen.Bottom - 1)), 0);
+        return (dx * dx) + (dy * dy);
+    }
+
+    /// <summary>
     /// Whether a fullscreen app concerns the island: only one on the island's own screen does. When either screen is unknown the
     /// island tucks, as it always did.
     /// </summary>

@@ -1,9 +1,7 @@
 using System.IO;
 using System.Windows;
 using Peninsula.Core;
-using Peninsula.Core.Bridge;
 using Peninsula.Core.Input;
-using Peninsula.Core.Placement;
 using Peninsula.Core.Settings;
 using Peninsula.Platform.Windows;
 
@@ -167,39 +165,12 @@ public partial class App : Application
         return System.Drawing.SystemIcons.Application;
     }
 
-    // TEMPORARY, for trying the slots on real screens before the Position page exists. Remove with that page.
-    private System.Windows.Forms.ToolStripMenuItem TemporaryPositionMenu()
-    {
-        var menu = new System.Windows.Forms.ToolStripMenuItem("Position (temporary)");
-        menu.DropDownItems.Add("..."); // so the arrow shows; replaced each time it opens
-        menu.DropDownOpening += (_, _) =>
-        {
-            menu.DropDownItems.Clear();
-            foreach (var monitor in _core!.Placement.Monitors)
-            {
-                foreach (var edge in IslandPlacement.Edges)
-                {
-                    foreach (var align in IslandPlacement.Alignments)
-                    {
-                        var request = System.Text.Json.JsonSerializer.Serialize(
-                            new { id = "tray", kind = "request", channel = PlacementBridge.SetChannel, payload = new { edge, align, monitorId = monitor.Id } },
-                            BridgeJson.Options);
-                        menu.DropDownItems.Add(
-                            $"{monitor.Name} ({monitor.Scale:P0}): {edge} {align}", image: null, (_, _) => _ = _core.Router.HandleAsync(request));
-                    }
-                }
-            }
-        };
-        return menu;
-    }
-
     private void CreateTrayIcon()
     {
         var menu = new System.Windows.Forms.ContextMenuStrip();
         menu.Items.Add("Hide / Show island", image: null, (_, _) => _window?.ToggleVisibility());
         menu.Items.Add("Settings...", image: null, (_, _) => _window?.ShowSettings());
         menu.Items.Add("Check for updates...", image: null, (_, _) => _window?.ShowUpdates());
-        menu.Items.Add(TemporaryPositionMenu());
         menu.Items.Add("Quit Peninsula", image: null, (_, _) => Shutdown());
 
         _tray = new System.Windows.Forms.NotifyIcon
