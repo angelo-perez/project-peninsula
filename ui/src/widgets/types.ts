@@ -18,7 +18,7 @@ export interface WidgetContext {
 export type Disposer = () => void;
 
 /** How a widget tells the island it has (or no longer has) something for the compact pill. */
-export type SetCompactActive = (active: boolean, options?: { urgent?: boolean }) => void;
+export type SetCompactActive = (active: boolean, options?: { urgent?: boolean; wide?: boolean }) => void;
 
 /**
  * Lets a widget take over the compact pill while it has something to show (for example a track that is
@@ -31,6 +31,8 @@ export interface CompactSpec {
   priority: number;
   /** Size of the pill while this widget is shown. Keep in sync with the widget's CSS. */
   size: Size;
+  /** Its size when the pill is set to Mini (see the `data-mini` rules in styles.css). Without it `size` is used. */
+  miniSize?: Size;
   /**
    * Size of the small pill this widget draws next to another widget's pill (see `renderSatellite`). Without it
    * the widget only ever shows on its own.
@@ -39,7 +41,7 @@ export interface CompactSpec {
   /**
    * Calls `setActive` whenever the widget starts or stops having something to show. An `urgent` widget (an alert
    * the user must notice) takes the main pill even over a higher priority, and even when the user has not pinned
-   * it to the compact pill.
+   * it to the compact pill. A `wide` widget has something to read for a moment: a Mini pill shows in full meanwhile.
    */
   observe(context: WidgetContext, setActive: SetCompactActive): Disposer;
 }

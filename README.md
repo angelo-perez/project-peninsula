@@ -41,6 +41,8 @@ way: clicks pass straight through it to the apps underneath, and everything stay
   media players.
 - **Three looks, three sizes.** On the Appearance page of the expanded panel, choose **Capsule** (the default), **Notch**,
   joined to the top or bottom screen edge, or **Rounded**, a softer box; and **Small**, **Normal** or **Large**.
+- **Mini pill.** The same page can make the closed pill show less: just the time, the player's disc and visualizer, or
+  the timer's ring and time. It widens for a moment to show the title of a new track, or that a period ended.
 - **Never in the way.** The island is click-through. Left and right clicks always reach the app behind
   it, so it cannot cover a browser tab or a toolbar.
 - **Hides over fullscreen.** It tucks into the screen edge while a fullscreen app or game runs on its screen (written,

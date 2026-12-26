@@ -1,6 +1,7 @@
 import { applyAppearance, readAppearance, type Appearance } from './appearance/appearance';
 import type { Bridge } from './bridge';
 import type { CompactPins } from './compactPins';
+import { compactPillSize, showsMini, type Claim } from './compactSize';
 import { button, icon } from './dom';
 import { PAGE_HEIGHT, SATELLITE_GAP, SIZES, TRANSITION_MS, type IslandState, type Size } from './layout';
 import {
@@ -93,7 +94,7 @@ export class Island {
   private satelliteDisposers: Disposer[] = [];
   private expandedDisposers: Disposer[] = [];
   private observerDisposers: Disposer[] = [];
-  private readonly active = new Map<string, { urgent: boolean }>();
+  private readonly active = new Map<string, Claim>();
   private readonly pinButtons = new Map<string, HTMLButtonElement>();
   private layout: CompactLayout = { main: undefined, satellite: undefined };
   private releaseTimer: ReturnType<typeof setTimeout> | undefined;
@@ -181,7 +182,6 @@ export class Island {
 
   async start(): Promise<void> {
     this.layout = this.computeLayout();
-    this.size = this.sizeOf('compact');
 
     // The host only ever grows its window, so announce the largest size first: the window is then sized
     // once and never resizes while the pill animates (resizing a transparent window flickers).
@@ -189,6 +189,7 @@ export class Island {
     const settings = await this.bridge.request<{ appearance?: unknown }>('settings.get');
     this.appearance = readAppearance(settings.appearance);
     applyAppearance(this.stage, this.appearance);
+    this.size = this.sizeOf('compact');
     await this.bridge.request('island.setSize', SIZES.expanded);
     await this.bridge.request('island.setSize', this.size);
     this.apply('compact');
@@ -222,9 +223,15 @@ export class Island {
     return pickCompactLayout(this.widgets, this.active, this.pins.ids);
   }
 
-  /** The pill alone: the compact size depends on which widget owns it. */
+  /** The pill alone: the compact size depends on which widget owns it, and on whether it is Mini. */
   private pillSize(state: IslandState): Size {
-    return state === 'compact' ? (this.layout.main?.compact?.size ?? SIZES.compact) : SIZES[state];
+    return state === 'compact' ? compactPillSize(this.layout.main?.compact, this.isMini()) : SIZES[state];
+  }
+
+  /** Whether the closed pill shows its short form right now (see compactSize.ts). */
+  private isMini(): boolean {
+    const owner = this.layout.main;
+    return showsMini(this.appearance.pill, owner && this.active.get(owner.id));
   }
 
   /** The small pill beside the main one, when there is one (compact only). */
@@ -300,6 +307,7 @@ export class Island {
     this.pill.style.width = `${pill.width}px`;
     this.pill.style.height = `${pill.height}px`;
     this.pill.dataset.state = state;
+    this.pill.dataset.mini = String(this.isMini());
     this.applySatellite(this.satelliteSize(state));
     this.setCompactVisible(state === 'compact');
 
@@ -329,7 +337,7 @@ export class Island {
       if (!spec) continue;
       this.observerDisposers.push(
         spec.observe({ bridge: this.bridge }, (isActive, options) => {
-          if (isActive) this.active.set(widget.id, { urgent: options?.urgent === true });
+          if (isActive) this.active.set(widget.id, { urgent: options?.urgent === true, wide: options?.wide === true });
           else this.active.delete(widget.id);
           this.reselectCompact();
         }),
@@ -341,7 +349,11 @@ export class Island {
   private reselectCompact(immediate = false): void {
     const next = this.computeLayout();
     clearTimeout(this.releaseTimer);
-    if (next.main === this.layout.main && next.satellite === this.layout.satellite) return;
+    if (next.main === this.layout.main && next.satellite === this.layout.satellite) {
+      // Same owner, but a Mini pill may have something to show in full now, or be done showing it.
+      if (this.state === 'compact' && String(this.isMini()) !== this.pill.dataset.mini) void this.present('compact');
+      return;
+    }
 
     // Taking the pill is immediate; giving it back waits a moment so flapping sources do not make it jump.
     const losing = [this.layout.main, this.layout.satellite].some(

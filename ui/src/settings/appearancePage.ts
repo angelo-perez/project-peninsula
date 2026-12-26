@@ -1,4 +1,4 @@
-import { ISLAND_SIZES, LOOKS, type Appearance } from '../appearance/appearance';
+import { ISLAND_SIZES, LOOKS, PILLS, type Appearance } from '../appearance/appearance';
 import { button, div, span } from '../dom';
 import type { Disposer } from '../widgets/types';
 
@@ -11,8 +11,9 @@ export interface AppearancePageContext {
 
 const LOOK_NAMES: Record<Appearance['look'], string> = { capsule: 'Capsule', notch: 'Notch', rounded: 'Rounded' };
 const SIZE_NAMES: Record<Appearance['size'], string> = { small: 'Small', normal: 'Normal', large: 'Large' };
+const PILL_NAMES: Record<Appearance['pill'], string> = { full: 'Full', mini: 'Mini' };
 
-/** The Appearance page of the expanded island: how the island looks and how big it is. Clicks only, like every page. */
+/** The Appearance page of the expanded island: how the island looks, how big it is and how much the closed pill shows. Clicks only, like every page. */
 export function renderAppearancePage(root: HTMLElement, context: AppearancePageContext): Disposer {
   const view = div('set');
   const head = div('set-head', view);
@@ -26,6 +27,7 @@ export function renderAppearancePage(root: HTMLElement, context: AppearancePageC
     const appearance = context.current();
     addRow(choices, 'Look', LOOKS, appearance.look, LOOK_NAMES, (look) => context.change({ ...appearance, look }));
     addRow(choices, 'Size', ISLAND_SIZES, appearance.size, SIZE_NAMES, (size) => context.change({ ...appearance, size }));
+    addRow(choices, 'Pill', PILLS, appearance.pill, PILL_NAMES, (pill) => context.change({ ...appearance, pill }));
   };
 
   const addRow = <T extends string>(

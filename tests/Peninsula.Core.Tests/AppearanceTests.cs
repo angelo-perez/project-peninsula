@@ -47,6 +47,18 @@ public class AppearanceTests
     }
 
     [Theory]
+    [InlineData("""{ "appearance": { "pill": "tiny" } }""", "full")]
+    [InlineData("""{ "appearance": { "pill": null } }""", "full")]
+    [InlineData("""{ "appearance": { "look": "notch" } }""", "full")]
+    [InlineData("""{ "appearance": { "pill": "mini" } }""", "mini")]
+    public void The_pill_is_full_unless_mini_is_saved(string json, string pill)
+    {
+        var settings = JsonSerializer.Deserialize<AppSettings>(json, BridgeJson.Options)!.Normalized();
+
+        Assert.Equal(pill, settings.Appearance.Pill);
+    }
+
+    [Theory]
     [InlineData("capsule", false)]
     [InlineData("notch", true)]
     [InlineData("rounded", false)]

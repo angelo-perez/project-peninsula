@@ -20,6 +20,7 @@ import {
   type MediaState,
   type RepeatMode,
 } from './mediaStore';
+import { createPeek } from './peek';
 import type { Widget } from './types';
 
 export type { MediaState } from './mediaStore';
@@ -126,6 +127,8 @@ export function marqueeSpec(textWidth: number, boxWidth: number): { shift: numbe
 
 /** Size of the compact player pill. Keep in sync with `.npc` in styles.css. */
 const COMPACT_PLAYER_SIZE = { width: 208, height: 38 } as const;
+/** The Mini player: the disc and the visualizer. Keep in sync with the `data-mini` rules in styles.css. */
+const MINI_PLAYER_SIZE = { width: 88, height: 38 } as const;
 
 const ICONS = {
   previous: 'M6 6h2v12H6zM9.5 12l8.5 6V6z',
@@ -148,8 +151,20 @@ export const nowPlayingWidget: Widget = {
     label: 'music',
     priority: 10,
     size: COMPACT_PLAYER_SIZE,
-    observe: ({ bridge }, setActive) =>
-      getMediaStore(bridge).subscribe((snapshot) => setActive(isCompactActive(snapshot, performance.now()))),
+    miniSize: MINI_PLAYER_SIZE,
+    observe: ({ bridge }, setActive) => {
+      // A new track (or music starting) is worth a look at its title, even on a Mini pill.
+      let active = false;
+      const peek = createPeek(() => setActive(active, { wide: false }));
+      const unsubscribe = getMediaStore(bridge).subscribe((snapshot) => {
+        active = isCompactActive(snapshot, performance.now());
+        setActive(active, { wide: peek.update(active ? trackKey(snapshot.state) : '') });
+      });
+      return () => {
+        peek.stop();
+        unsubscribe();
+      };
+    },
   },
 
   /** The compact player pill: spinning disc with a progress ring, scrolling title, equalizer. */
@@ -306,6 +321,13 @@ export const nowPlayingWidget: Widget = {
       });
     };
 
+    // A Mini pill hides the title, so it cannot be measured then: fit it again whenever its box gets a width.
+    const titleResized = new ResizeObserver(() => {
+      title.classList.remove('npc-scroll');
+      measureTitle();
+    });
+    titleResized.observe(title);
+
     const flash = (): void => {
       view.classList.remove('npc-flash');
       void view.offsetWidth; // restart the animation if it is already running
@@ -362,6 +384,7 @@ export const nowPlayingWidget: Widget = {
       disposed = true;
       clearInterval(ticker);
       clearTimeout(flashTimer);
+      titleResized.disconnect();
       releaseSpectrum?.();
       releaseSpectrum = undefined;
       if (vizFrame !== undefined) cancelAnimationFrame(vizFrame);

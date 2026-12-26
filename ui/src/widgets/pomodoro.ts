@@ -20,6 +20,8 @@ import type { Disposer, Widget, WidgetContext } from './types';
 const TIMER_PILL_SIZE = { width: 156, height: 38 } as const;
 /** Size of the small timer pill that sits beside the player pill. Keep in sync with `.tms` in styles.css. */
 const SATELLITE_SIZE = { width: 80, height: 38 } as const;
+/** The Mini timer on its own: ring and time. Keep in sync with the `data-mini` rules in styles.css. */
+const MINI_TIMER_SIZE = { width: 96, height: 38 } as const;
 
 const PHASE_COLOR: Record<PomodoroPhase, string> = { focus: '#ff6b5b', break: '#4fd6a8' };
 
@@ -207,6 +209,7 @@ export const pomodoroWidget: Widget = {
     label: 'timer',
     priority: 5,
     size: TIMER_PILL_SIZE,
+    miniSize: MINI_TIMER_SIZE,
     satellite: { size: SATELLITE_SIZE },
     observe: ({ bridge }, setActive) =>
       getPomodoroStore(bridge).subscribe((snapshot) => {

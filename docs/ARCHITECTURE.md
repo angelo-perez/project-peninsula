@@ -450,6 +450,10 @@ width, height or drag handles, because the island takes clicks only and every wi
   bridge (`island.setSize`) stay in page pixels; the host multiplies them by the scale for its window, the middle-click
   hit test and the outlines. The window is rounded up to whole DIPs so the zoomed page is never smaller than the island.
   A plain browser does not show the size.
+- **The closed pill can be Mini** (`pill`): the clock shows the time alone, the player its disc and visualizer, the timer its
+  ring and time. The page does it all (`compactSize.ts`, `data-mini`, `CompactSpec.miniSize`) and the host just hears a
+  smaller `island.setSize`. It widens to the full pill while there is something to read: for 3 s after a new track
+  (`widgets/peek.ts`, `wide`) and while a timer alert shows (`urgent`). The satellite is small already.
 - **Not built:** curved "shoulders" like a MacBook notch, which would need the window to be wider than the pill.
 
 ### ADR-6: Local-only data

@@ -200,6 +200,21 @@ body {
   border-radius: 24px 24px 0 0;
 }
 
+/* A Mini pill (compactSize.ts) shows less. The sizes are MINI_CLOCK, MINI_PLAYER_SIZE and MINI_TIMER_SIZE; the views
+   inside are those minus the pill's 1px borders. The satellite is small already. */
+.island[data-mini='true'] :is(.cc-date, .cc-divider, .npc-text, .tmc-sub) {
+  display: none;
+}
+
+.island[data-mini='true'] .npc {
+  width: 86px;
+  justify-content: space-between;
+}
+
+.island[data-mini='true'] .tmc {
+  width: 94px;
+}
+
 /* While the island swaps which widget owns the compact pill, the old view fades out first. */
 .compact.swapping {
   opacity: 0;
@@ -1194,7 +1209,9 @@ body {
   overflow: hidden;
   border-radius: inherit;
   --accent: #fff;
-  transition: --accent 500ms ease-out;
+  transition:
+    --accent 500ms ease-out,
+    width 240ms var(--ease);
 }
 
 .npc-disc {
@@ -1458,7 +1475,9 @@ body {
   height: 100%;
   overflow: hidden;
   border-radius: inherit;
-  transition: --phase 400ms ease-out;
+  transition:
+    --phase 400ms ease-out,
+    width 240ms var(--ease);
 }
 
 .tmc-time {

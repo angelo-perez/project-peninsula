@@ -13,6 +13,9 @@ export const SIZES: Record<IslandState, Size> = {
   expanded: { width: 430, height: 150 },
 };
 
+/** The clock pill when it is set to Mini: the time alone. */
+export const MINI_CLOCK: Size = { width: 96, height: 32 };
+
 /** Height of one page of the expanded island (the whole expanded island is the pager). */
 export const PAGE_HEIGHT = SIZES.expanded.height;
 
