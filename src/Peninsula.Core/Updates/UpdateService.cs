@@ -184,7 +184,7 @@ public sealed class UpdateService : IDisposable
             var expected = GitHubReleaseParser.FindChecksum(sums, release.InstallerName)
                            ?? throw new InvalidOperationException("The release has no checksum for its installer.");
 
-            var progress = new Progress<double>(value => Set(UpdateStatus.Downloading, progress: value, keep: true));
+            var progress = new InlineProgress(value => Set(UpdateStatus.Downloading, progress: value, keep: true));
             path = await _platform.DownloadAsync(release.InstallerUrl, progress, cancellationToken).ConfigureAwait(false);
 
             if (!string.Equals(await Sha256Async(path, cancellationToken).ConfigureAwait(false), expected, StringComparison.OrdinalIgnoreCase))
@@ -253,6 +253,15 @@ public sealed class UpdateService : IDisposable
         }
 
         Changed?.Invoke(this, next);
+    }
+
+    /// <summary>
+    /// Applies each report at once. <see cref="Progress{T}"/> would queue it, and a queued report can arrive after the
+    /// download ended and put "Downloading" back over "Installing" or an error.
+    /// </summary>
+    private sealed class InlineProgress(Action<double> report) : IProgress<double>
+    {
+        public void Report(double value) => report(value);
     }
 
     private static async Task<string> Sha256Async(string path, CancellationToken cancellationToken)

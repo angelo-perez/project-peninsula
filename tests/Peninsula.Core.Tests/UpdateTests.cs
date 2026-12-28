@@ -349,6 +349,46 @@ public sealed class UpdateServiceTests : IDisposable
         Assert.Equal("checksum", updates.State.Verification);
     }
 
+    /// <summary>Holds everything posted to it until asked, as a busy thread would.</summary>
+    private sealed class HoldingContext : SynchronizationContext
+    {
+        private readonly System.Collections.Concurrent.ConcurrentQueue<(SendOrPostCallback Callback, object? State)> _posts = new();
+
+        public override void Post(SendOrPostCallback d, object? state) => _posts.Enqueue((d, state));
+
+        public void RunAll()
+        {
+            while (_posts.TryDequeue(out var post))
+            {
+                post.Callback(post.State);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task A_late_progress_report_cannot_bring_downloading_back()
+    {
+        using var updates = Create();
+        await updates.CheckAsync();
+        var held = new HoldingContext();
+        var previous = SynchronizationContext.Current;
+        Task install;
+        SynchronizationContext.SetSynchronizationContext(held);
+        try
+        {
+            install = updates.InstallAsync();
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+
+        await install;
+        held.RunAll();
+
+        Assert.Equal(UpdateStatus.Installing, updates.State.Status);
+    }
+
     [Fact]
     public async Task A_download_that_does_not_match_its_checksum_is_refused_and_deleted()
     {
