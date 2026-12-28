@@ -8,6 +8,7 @@ import {
   APPEARANCE_PAGE,
   canScrollFurther,
   clampPage,
+  HELP_PAGE,
   landingPage,
   pageFromScroll,
   SETTINGS_PAGE,
@@ -20,9 +21,12 @@ import {
 import { patchSettings } from './settingsWriter';
 import { applyPlacement } from './placement/placement';
 import { renderAppearancePage } from './settings/appearancePage';
+import { renderHelpPage } from './settings/helpPage';
 import { renderSettingsPage } from './settings/settingsPage';
 import { renderShortcutsPage } from './shortcuts/shortcutsPage';
 import { renderUpdatesPage } from './settings/updatesPage';
+import { advanceTour, startTour, type TourEvent, type TourState } from './tour/tour';
+import { renderTourCard, renderTourPill, TOUR_PILL } from './tour/tourView';
 import { getUpdateStore } from './updates/updateStore';
 import { sameWidgets, type WidgetInfo } from './settings/widgetList';
 import { pickCompactLayout, resolveWidgets, type CompactLayout } from './widgets/registry';
@@ -42,6 +46,10 @@ const GEAR_ICON =
 const UPDATE_ICON =
   'M12 2C6.49 2 2 6.49 2 12s4.49 10 10 10 10-4.49 10-10S17.51 2 12 2zm0 18c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.55-13h-1.5v5.19L8.8 10.94l-1.06 1.06L12 16.26l4.26-4.26-1.06-1.06-2.25 2.25V7z';
 
+/** A question mark in a circle (Material "help_outline"). */
+const HELP_ICON =
+  'M11 18h2v-2h-2v2zm1-16C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-14c-2.21 0-4 1.79-4 4h2c0-1.1.9-2 2-2s2 .9 2 2c0 2-3 1.75-3 5h2c0-2.25 3-2.5 3-5 0-2.21-1.79-4-4-4z';
+
 /** A keyboard (Material "keyboard"). */
 const KEYBOARD_ICON =
   'M20 5H4c-1.1 0-1.99.9-1.99 2L2 17c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-1 2H5v-2h2v2zm0-3H5V8h2v2zm9 7H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z';
@@ -56,6 +64,7 @@ const ICONS: Record<string, string | undefined> = {
   [APPEARANCE_PAGE]: PALETTE_ICON,
   [SHORTCUTS_PAGE]: KEYBOARD_ICON,
   [UPDATES_PAGE]: UPDATE_ICON,
+  [HELP_PAGE]: HELP_ICON,
 };
 
 /** After the list inside a page scrolled, the wheel cannot turn the page for this long, so its momentum cannot flip the page at the end. */
@@ -121,6 +130,9 @@ export class Island {
   /** Set when a shortcut asks to turn the page while the island is closed: the next opening moves this many pages from where it lands. */
   private landDelta = 0;
 
+  /** The welcome tour, while it runs: it takes the closed pill and the panel (see tour/tour.ts). */
+  private tour: TourState | undefined;
+
   /** Handed to compact views so they can pause work while the pill is not showing. */
   private readonly compactVisibility: Visibility = {
     isVisible: () => this.compactVisible,
@@ -163,6 +175,12 @@ export class Island {
     this.stopListening.push(
       this.bridge.on('host.toggleRequested', () => this.toggle()),
       this.bridge.on('host.dismissRequested', () => this.dismiss()),
+      // The welcome tour: the tray's "Show tour", and the controls only the host sees being used.
+      this.bridge.on('host.openTour', () => this.restartTour()),
+      this.bridge.on('host.islandDropped', () => this.tourEvent('dropped')),
+      this.bridge.on('host.visibilityChanged', (payload) => {
+        this.tourEvent((payload as { visible?: unknown } | undefined)?.visible === false ? 'hidden' : 'shown');
+      }),
       this.bridge.on('host.openSettings', () => this.openPage(SETTINGS_PAGE)),
       this.bridge.on('host.openUpdates', () => this.openPage(UPDATES_PAGE)),
       // Keyboard shortcuts (the host reads them and sends these): jump to a widget's page, or turn the page.
@@ -199,7 +217,8 @@ export class Island {
     // The host only ever grows its window, so announce the largest size first: the window is then sized
     // once and never resizes while the pill animates (resizing a transparent window flickers).
     applyPlacement(this.stage, await this.bridge.request('placement.getState'));
-    const settings = await this.bridge.request<{ appearance?: unknown }>('settings.get');
+    const settings = await this.bridge.request<{ appearance?: unknown; tourSeen?: unknown }>('settings.get');
+    if (settings.tourSeen !== true) this.tour = startTour();
     this.appearance = readAppearance(settings.appearance);
     applyAppearance(this.stage, this.appearance);
     this.size = this.sizeOf('compact');
@@ -238,11 +257,13 @@ export class Island {
 
   /** The pill alone: the compact size depends on which widget owns it, and on the layout. */
   private pillSize(state: IslandState): Size {
-    return state === 'compact' ? compactPillSize(this.layout.main?.compact, this.wantedShape()) : SIZES[state];
+    if (state !== 'compact') return SIZES[state];
+    return this.tour ? TOUR_PILL : compactPillSize(this.layout.main?.compact, this.wantedShape());
   }
 
   /** The layout the closed pill should have right now (see compactSize.ts). */
   private wantedShape(): PillShape {
+    if (this.tour) return 'full';
     const owner = this.layout.main;
     return pillShape(this.appearance.pill, owner && this.active.get(owner.id));
   }
@@ -257,7 +278,7 @@ export class Island {
 
   /** The small pill beside the main one, when there is one (compact only). */
   private satelliteSize(state: IslandState): Size | undefined {
-    return state === 'compact' ? this.layout.satellite?.compact?.satellite?.size : undefined;
+    return state === 'compact' && !this.tour ? this.layout.satellite?.compact?.satellite?.size : undefined;
   }
 
   /** What the host is told: the pill, plus the satellite and the gap when one is showing. */
@@ -278,7 +299,55 @@ export class Island {
   }
 
   private dismiss(): void {
+    if (this.state !== 'expanded') return;
+    this.tourEvent('closed');
+    void this.go(this.restingState());
+  }
+
+  /** Something the tour may be waiting for happened. */
+  private tourEvent(event: TourEvent): void {
+    const before = this.tour;
+    if (!before) return;
+    const after = advanceTour(before, event);
+    if (!after) {
+      this.endTour();
+      return;
+    }
+    this.tour = after;
+    if (after.step === before.step) return;
+    this.refreshTour();
+    // The last card has things to click, so the panel opens by itself.
+    if (after.step === 'done' && this.restingState() === 'compact') void this.go('expanded');
+  }
+
+  /** Draws the tour's current step: the closed pill's text and, when the panel is open, its card. */
+  private refreshTour(): void {
+    clearTimeout(this.swapTimer);
+    this.compactEl.classList.remove('swapping');
+    this.mountCompact();
+    this.mountSatellite();
+    if (this.state === 'expanded') {
+      this.unmountExpanded();
+      this.mountExpanded();
+    }
+  }
+
+  /** Done or skipped: remember that, and give the island back to the widgets. */
+  private endTour(): void {
+    this.tour = undefined;
+    void patchSettings(this.bridge, { tourSeen: true });
+    this.mountCompact();
+    this.mountSatellite();
     if (this.state === 'expanded') void this.go(this.restingState());
+    else void this.present(this.state);
+  }
+
+  /** Starts the tour over (the tray and the Help page), from the closed pill. */
+  private restartTour(): void {
+    this.tour = startTour();
+    // Close first (`go` folds the panel at once), so the first card does not flash up in an open one.
+    void (this.state === 'expanded' ? this.go(this.restingState()) : this.present(this.state));
+    this.refreshTour();
   }
 
   private async go(next: IslandState): Promise<void> {
@@ -288,6 +357,12 @@ export class Island {
 
     // Stop accepting clicks the moment we start folding up, so the island never blocks what is behind it.
     if (previous === 'expanded') this.setInteractive(false);
+
+    // Opening is the tour's first step, so the panel opens on the one after it.
+    if (next === 'expanded' && this.tour?.step === 'open') {
+      this.tour = advanceTour(this.tour, 'opened') ?? undefined;
+      this.mountCompact();
+    }
 
     await this.present(next);
   }
@@ -392,6 +467,7 @@ export class Island {
     const satelliteChanged = next.satellite !== this.layout.satellite;
     if (!mainChanged && !satelliteChanged) return;
     this.layout = next;
+    if (this.tour) return; // the tour has the island; the widgets are mounted when it ends
     clearTimeout(this.swapTimer);
 
     if (this.state !== 'compact') {
@@ -420,6 +496,10 @@ export class Island {
     this.compactDisposers.forEach((dispose) => dispose());
     this.compactDisposers = [];
     this.compactEl.replaceChildren();
+    if (this.tour) {
+      this.compactDisposers.push(renderTourPill(this.compactEl, this.bridge, this.tour.step));
+      return;
+    }
     const owner = this.layout.main;
     if (!owner) return;
     this.compactDisposers.push(owner.renderCompact(this.compactEl, { bridge: this.bridge, visibility: this.compactVisibility, shape: this.compactShape }));
@@ -429,7 +509,7 @@ export class Island {
     clearTimeout(this.satelliteTimer);
     this.clearSatellite();
     const widget = this.layout.satellite;
-    if (!widget?.renderSatellite) return;
+    if (this.tour || !widget?.renderSatellite) return;
     this.satelliteDisposers.push(
       widget.renderSatellite(this.satelliteEl, { bridge: this.bridge, visibility: this.compactVisibility }),
     );
@@ -460,6 +540,10 @@ export class Island {
     this.expandedEl.replaceChildren();
     this.pinButtons.clear();
     this.pages = [];
+    if (this.tour) {
+      this.mountTourCard(this.tour);
+      return;
+    }
     const pager = el('div', 'pager');
 
     for (const widget of this.widgets) {
@@ -516,6 +600,14 @@ export class Island {
     this.expandedDisposers.push(renderUpdatesPage(updatesSlot, this.bridge));
     this.pages.push({ id: UPDATES_PAGE, label: 'Updates' });
 
+    const helpPage = el('section', 'page');
+    const helpSlot = el('div', 'widget');
+    helpSlot.dataset.widget = HELP_PAGE;
+    helpPage.append(helpSlot);
+    pager.append(helpPage);
+    this.expandedDisposers.push(renderHelpPage(helpSlot, this.bridge, () => this.restartTour()));
+    this.pages.push({ id: HELP_PAGE, label: 'Help' });
+
     pager.addEventListener('scroll', () => this.onPagerScroll(), { passive: true });
     pager.addEventListener('wheel', (event) => this.onWheel(event), { passive: false });
     const dots = this.createDots();
@@ -531,6 +623,23 @@ export class Island {
     pager.scrollTo({ top: this.currentPage * PAGE_HEIGHT, behavior: 'instant' });
     this.refreshDots();
     this.refreshPins();
+  }
+
+  /** While the tour runs the panel shows its card instead of the pages. */
+  private mountTourCard(tour: TourState): void {
+    this.landOn = undefined;
+    this.landDelta = 0;
+    const card = el('div', 'widget');
+    this.expandedEl.append(card);
+    this.expandedDisposers.push(
+      renderTourCard(card, {
+        bridge: this.bridge,
+        step: tour.step,
+        scrolled: () => this.tourEvent('scrolled'),
+        next: () => this.tourEvent('next'),
+        skip: () => this.tourEvent('skip'),
+      }),
+    );
   }
 
   /** The column of dots in the right margin: one per page, the last one a gear (Settings). */

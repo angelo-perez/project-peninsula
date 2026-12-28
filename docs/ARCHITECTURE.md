@@ -57,6 +57,9 @@ defined in `BridgeMessage.cs` and mirrored in `ui/src/bridge.ts`. Channels so fa
 | `settings.get` / `settings.update` | request | Read and write user settings |
 | `host.openSettings` | event | The tray's "Settings...": the island expands and lands on its Settings page |
 | `host.openUpdates` | event | The tray's "Check for updates...": the island expands and lands on its Updates page |
+| `host.openTour` | event | The tray's "Show tour": the welcome tour starts over on the closed pill (ADR-19) |
+| `host.islandDropped` | event | The user let go of a drag (ADR-17), whether or not the slot changed |
+| `host.visibilityChanged` | event | `{ visible }`: the whole island was hidden or shown again |
 | `host.openPage` | event | `{ id }`: a shortcut asked for a widget's page; the island expands onto it (or goes there) |
 | `host.pageRequested` | event | `{ delta }` (1 or -1): a shortcut asked to turn the page; a closed island opens first |
 | `shortcuts.getState` | request | `{ canRecord, items: [{ id, name, binding, defaultBinding, status, message }] }` (status `unbound`/`active`/`refused`/`inuse`) |
@@ -460,6 +463,20 @@ width, height or drag handles, because the island takes clicks only and every wi
   Circle the chosen visualizer style around the disc (framed bars have no empty middle, so it uses the sunburst). Disc
   draws no beat and so never starts the audio capture.
 - **Not built:** curved "shoulders" like a MacBook notch, which would need the window to be wider than the pill.
+
+### ADR-19: The controls are taught by using them
+
+- **Why:** the island is click-through and opens with a middle click (ADR-7), which nobody guesses.
+- **Decision:** a welcome tour that waits for each control to be used (open, scroll, click away, drag, hide and show),
+  then offers start with Windows and update checks. It shows until it is finished or skipped (setting `tourSeen`;
+  a file without it counts as not seen, so an existing install sees it once), and again from the tray's "Show tour"
+  or the Help page.
+- **How:** the steps are a pure state machine (`ui/src/tour/tour.ts`). While it runs it takes the closed pill (two
+  lines, 250x38, no satellite) and the panel (one card instead of the pages). The closed pill is click-through, so
+  `Next` and `Skip tour` are on the card. Dragging and hiding happen in the host, hence `host.islandDropped` and
+  `host.visibilityChanged`.
+- **Help** is the last page: the same controls as a list, with the shortcuts that are actually registered.
+- **Not covered:** a touchpad without a middle click can open the island with the shortcut but cannot drag it.
 
 ### ADR-6: Local-only data
 

@@ -176,6 +176,7 @@ public partial class App : Application
         var menu = new System.Windows.Forms.ContextMenuStrip();
         menu.Items.Add("Hide / Show island", image: null, (_, _) => _window?.ToggleVisibility());
         menu.Items.Add("Settings...", image: null, (_, _) => _window?.ShowSettings());
+        menu.Items.Add("Show tour", image: null, (_, _) => _window?.ShowTour());
         menu.Items.Add("Check for updates...", image: null, (_, _) => _window?.ShowUpdates());
         menu.Items.Add("Quit Peninsula", image: null, (_, _) => Shutdown());
 
