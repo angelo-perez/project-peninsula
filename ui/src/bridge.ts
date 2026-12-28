@@ -245,6 +245,7 @@ export function createMockBridge(): MockBridge {
     settingsVersion: 3,
     enabledWidgets: ['nowplaying', 'pomodoro', 'clock'],
     startWithWindows: false,
+    tourSeen: false,
     hideOnFullscreen: true,
     compactWidgets: ['nowplaying', 'pomodoro'],
     visualizerStyle: 'framed',

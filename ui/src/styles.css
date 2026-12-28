@@ -383,7 +383,7 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
+  gap: 2px; /* nine pages still fit the panel's height */
   transform: translateY(-50%);
 }
 
@@ -529,6 +529,75 @@ body {
   height: 5px;
   border-radius: 50%;
   background: #34c759;
+}
+
+/* The welcome tour (tour/tourView.ts): two lines in the closed pill, one card in the panel. */
+.tour-pill {
+  display: grid;
+  justify-items: center;
+  width: 250px; /* TOUR_PILL in tourView.ts */
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.tour-pill-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.tour-pill-sub {
+  font-size: 11px;
+  color: var(--island-muted);
+}
+
+.expanded > .widget {
+  height: 100%;
+}
+
+.tour-card {
+  box-sizing: border-box;
+  display: grid;
+  align-content: center;
+  row-gap: 10px;
+  height: 100%;
+  padding: 0 26px;
+}
+
+.tour-body {
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.tour-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 16px;
+}
+
+.tour-card .upd-actions {
+  justify-content: flex-end;
+}
+
+/* Help page (settings/helpPage.ts): the controls as two columns. */
+.help-head {
+  align-items: center;
+}
+
+.help-head .upd-button {
+  margin-left: auto;
+}
+
+.help-list {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 14px;
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.help-does {
+  color: var(--island-muted);
 }
 
 /* Settings page: which widgets are on and in what order. */

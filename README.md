@@ -45,6 +45,8 @@ way: clicks pass straight through it to the apps underneath, and everything stay
   **Circle** (the beat rings the disc), **Disc** alone, or **Wave** (a long row of bars). The small layouts show just
   the time or the timer's ring and time when nothing plays, and widen for a moment to show the title of a new track, or
   that a period ended.
+- **Welcome tour.** On the first start the pill walks you through the controls, moving on as you use each one. Play
+  it again from the tray icon (**Show tour**) or the **Help** page, the last one in the expanded panel.
 - **Never in the way.** The island is click-through. Left and right clicks always reach the app behind
   it, so it cannot cover a browser tab or a toolbar.
 - **Hides over fullscreen.** It tucks into the screen edge while a fullscreen app or game runs on its screen (written,
@@ -60,6 +62,7 @@ way: clicks pass straight through it to the apps underneath, and everything stay
 | **`Win+Alt+P`** | Hide or show the island completely. Configurable (see [Keyboard shortcuts](#keyboard-shortcuts)). |
 | **`Win+Alt+O`** | Expand or collapse the island (it appears first if it was hidden). Configurable. |
 | Tray icon → **Hide / Show island** or **Quit Peninsula** | Same as the shortcut, and a way out if another app already owns it. |
+| Tray icon → **Show tour** | Walk through these controls again. |
 
 Why middle-click and not hover or double-click? A hover target blocks what is behind it, and a double
 click would leak its first click to the app underneath. The reasoning is in

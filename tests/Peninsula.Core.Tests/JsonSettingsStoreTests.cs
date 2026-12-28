@@ -258,6 +258,19 @@ public sealed class JsonSettingsStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task The_tour_is_unseen_until_saved_as_seen_even_in_an_older_file()
+    {
+        Directory.CreateDirectory(_directory);
+        await File.WriteAllTextAsync(FilePath, """{"settingsVersion":3}""");
+        using var store = new JsonSettingsStore(FilePath);
+        var older = await store.LoadAsync();
+        Assert.False(older.TourSeen);
+
+        await store.SaveAsync(older with { TourSeen = true });
+        Assert.True((await store.LoadAsync()).TourSeen);
+    }
+
+    [Fact]
     public async Task Save_leaves_no_temp_file_behind()
     {
         using var store = new JsonSettingsStore(FilePath);

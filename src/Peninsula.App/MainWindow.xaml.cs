@@ -256,6 +256,7 @@ public partial class MainWindow : Window
 
         _grab = null;
         _ = _core.DropIslandAsync(at); // picks the slot at once, saves in the background
+        PostEvent("host.islandDropped"); // the welcome tour waits for this
 
         // ApplyPlacement also runs when the slot is the one it was in, or the window would stay where it was let go.
         if (!found || !IsVisible || !SystemParameters.ClientAreaAnimation || !StartGlide(hwnd, rect, pill))
@@ -356,6 +357,7 @@ public partial class MainWindow : Window
             _outlines.Hide();
             Hide();
             _core.Spectrum.SetHostVisible(false); // nobody can see the bars: stop listening to the audio
+            PostEvent("host.visibilityChanged", new { visible = false });
         }
         else
         {
@@ -363,6 +365,7 @@ public partial class MainWindow : Window
             ApplyPlacement();
             ApplyExtendedStyle();
             _core.Spectrum.SetHostVisible(true);
+            PostEvent("host.visibilityChanged", new { visible = true });
         }
     }
 
@@ -378,6 +381,13 @@ public partial class MainWindow : Window
     {
         ShowIfHidden();
         PostEvent("host.openUpdates");
+    }
+
+    /// <summary>Shows the island if it is hidden and starts the welcome tour over (the tray's "Show tour").</summary>
+    public void ShowTour()
+    {
+        ShowIfHidden();
+        PostEvent("host.openTour");
     }
 
     private void ShowIfHidden()

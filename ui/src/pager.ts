@@ -16,6 +16,8 @@ export const APPEARANCE_PAGE = 'appearance';
 export const SHORTCUTS_PAGE = 'shortcuts';
 /** The id of the Updates page, after Shortcuts. */
 export const UPDATES_PAGE = 'updates';
+/** The id of the Help page, after Updates. */
+export const HELP_PAGE = 'help';
 
 /** Keeps a page number inside the pages that exist. */
 export function clampPage(index: number, count: number): number {

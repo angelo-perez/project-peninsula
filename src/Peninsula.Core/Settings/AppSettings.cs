@@ -34,6 +34,9 @@ public sealed record AppSettings
 
     public bool StartWithWindows { get; init; }
 
+    /// <summary>Whether the welcome tour was finished or skipped. False, also for a file written before it existed, shows it once.</summary>
+    public bool TourSeen { get; init; }
+
     /// <summary>Tuck the island into the screen edge while a fullscreen app or game is running.</summary>
     public bool HideOnFullscreen { get; init; } = true;
 
