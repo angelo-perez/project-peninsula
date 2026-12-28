@@ -10,7 +10,9 @@ export const WHEEL_COOLDOWN_MS = 380;
 
 /** The id of the Settings page, which is not a widget. */
 export const SETTINGS_PAGE = 'settings';
-/** The id of the Shortcuts page, after Settings. */
+/** The id of the Appearance page, after Settings. */
+export const APPEARANCE_PAGE = 'appearance';
+/** The id of the Shortcuts page, after Appearance. */
 export const SHORTCUTS_PAGE = 'shortcuts';
 /** The id of the Updates page, after Shortcuts. */
 export const UPDATES_PAGE = 'updates';

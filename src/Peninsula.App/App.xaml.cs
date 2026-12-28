@@ -53,6 +53,7 @@ public partial class App : Application
             _settings, new WindowsAutostartService(), _media, _spectrum, new WindowsAlertSound(), _updates,
             _clipboard, _hotkey, _recorder, new WindowsMonitorProvider());
         core.Placement.Apply(settings.Placement); // before the window exists, so it opens in its slot
+        core.Appearance.Apply(settings.Appearance);
         _core = core;
         _window = new MainWindow(core, _fullscreen);
         _window.Show();

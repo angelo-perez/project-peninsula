@@ -22,8 +22,11 @@ public static class PlacementCalculator
             ?? (monitors.Count > 0 ? monitors[0] : null);
     }
 
-    /// <summary>Where the top-left corner of a window of this size goes, inside the screen's work area.</summary>
-    public static (int X, int Y) WindowOrigin(MonitorInfo monitor, int width, int height, IslandPlacement placement)
+    /// <summary>
+    /// Where the top-left corner of a window of this size goes, inside the screen's work area. A <paramref name="flush"/>
+    /// island (the notch) touches the top or bottom edge; its gap to the sides stays.
+    /// </summary>
+    public static (int X, int Y) WindowOrigin(MonitorInfo monitor, int width, int height, IslandPlacement placement, bool flush = false)
     {
         ArgumentNullException.ThrowIfNull(monitor);
         ArgumentNullException.ThrowIfNull(placement);
@@ -36,7 +39,8 @@ public static class PlacementCalculator
             IslandPlacement.End => area.Right - margin - width,
             _ => area.Left + ((area.Right - area.Left - width) / 2),
         };
-        var y = placement.Edge == IslandPlacement.Bottom ? area.Bottom - margin - height : area.Top + margin;
+        var gap = flush ? 0 : margin;
+        var y = placement.Edge == IslandPlacement.Bottom ? area.Bottom - gap - height : area.Top + gap;
         return (x, y);
     }
 

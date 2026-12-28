@@ -435,6 +435,32 @@ The values `left` and `right` as edges are reserved for an upright pill on the s
   or work-area change, but never during a drag.
 - **Fullscreen** tucks the island only when the fullscreen app is on the island's screen.
 
+### ADR-18: The island's look and size are presets
+
+The user picks a look on the Appearance page (`IslandAppearance`, setting `appearance`): **capsule** (the original), **notch**,
+joined to the top or bottom edge, or **rounded**, and a size: small (85%), normal or large (120%). Presets rather than free
+width, height or drag handles, because the island takes clicks only and every widget is laid out for fixed sizes.
+
+- **The page draws it.** `data-look` on the stage, next to `data-edge`, changes corner radii and, for the notch, removes the
+  border on the joined side. The page applies its own change and saves it; there is no extra bridge channel.
+- **The host follows.** `settings.update` reaches `AppearanceService`; the window of a notch goes flush against the top or
+  bottom of the work area (`PlacementCalculator.WindowOrigin`, `flush`), keeping the side gap in corners, and the drag
+  outlines take the same shape.
+- **Size is a zoom of the whole page** (WebView2 `ZoomFactor`), so no widget knows about it and text stays sharp. Sizes on the
+  bridge (`island.setSize`) stay in page pixels; the host multiplies them by the scale for its window, the middle-click
+  hit test and the outlines. The window is rounded up to whole DIPs so the zoomed page is never smaller than the island.
+  A plain browser does not show the size.
+- **The closed pill has layouts** (`pill`: `full` default, `mini`, `circle`, `disc`, `wave`; anything else reads as
+  `full`). The page does it all (`compactSize.ts`, `data-pill`, `CompactSpec.shapeSizes`) and the host just hears a
+  smaller `island.setSize`. It widens to the full pill while there is something to read: for 3 s after a new track
+  (`widgets/peek.ts`, `wide`) and while a timer alert shows (`urgent`). Every layout is as tall as Full and keeps
+  its disc size (Circle's is smaller, to leave the beat room), so only the width changes. The layouts differ for the
+  player only: the clock and timer look the same in all the small ones, and the satellite never changes. Compact views
+  get the current shape through `WidgetContext.shape`. The player draws plain bars for Wave (`barShapes`), and for
+  Circle the chosen visualizer style around the disc (framed bars have no empty middle, so it uses the sunburst). Disc
+  draws no beat and so never starts the audio capture.
+- **Not built:** curved "shoulders" like a MacBook notch, which would need the window to be wider than the pill.
+
 ### ADR-6: Local-only data
 
 Settings live in `%APPDATA%\Peninsula\settings.json`. There is no account and no telemetry. Anything

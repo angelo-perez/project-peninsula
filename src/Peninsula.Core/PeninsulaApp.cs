@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
+using Peninsula.Core.Appearance;
 using Peninsula.Core.Audio;
 using Peninsula.Core.Bridge;
 using Peninsula.Core.Clipboard;
@@ -118,6 +119,7 @@ public sealed class PeninsulaApp
             Clipboard.SetCapturing(ClipboardIsEnabled(next));
             Shortcuts.Apply(next.Shortcuts);
             Placement.Apply(next.Placement);
+            Appearance.Apply(next.Appearance);
             return next;
         });
     }
@@ -162,6 +164,12 @@ public sealed class PeninsulaApp
     /// <see cref="PlacementService.Changed"/> fires and posts <c>placement.changed</c>.
     /// </summary>
     public PlacementService Placement { get; }
+
+    /// <summary>
+    /// How the island looks. The host applies the saved look at startup and moves its window when
+    /// <see cref="AppearanceService.Changed"/> fires.
+    /// </summary>
+    public AppearanceService Appearance { get; } = new();
 
     /// <summary>
     /// The user let go of the island at <paramref name="point"/> (screen pixels): it goes to the nearest slot, which is saved.

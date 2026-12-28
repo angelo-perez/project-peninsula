@@ -12,6 +12,8 @@ import {
   smoothLevels,
   STILL_LEVELS,
   VISUALIZER_SIZE,
+  barShapes,
+  ringStyle,
   VISUALIZER_STYLES,
   visualizerShapes,
   visualizerStyleOrDefault,
@@ -246,5 +248,43 @@ describe('simLevels', () => {
 
   it('moves over time', () => {
     expect(simLevels(0.1)).not.toEqual(simLevels(0.35));
+  });
+});
+
+describe('barShapes', () => {
+  const boxes = [
+    { count: 16, width: 84, height: 20 },
+  ];
+
+  it('keeps every bar inside its box, however loud', () => {
+    for (const { count, width, height } of boxes) {
+      for (let t = 0; t < 3; t += 0.1) {
+        const bars = barShapes([1, 1, 1, 1, 1], count, width, height, t);
+        expect(bars).toHaveLength(count);
+        for (const bar of bars) {
+          if (bar.kind !== 'line') throw new Error('not a bar');
+          expect(bar.x1 - bar.width / 2).toBeGreaterThanOrEqual(0);
+          expect(bar.x1 + bar.width / 2).toBeLessThanOrEqual(width);
+          expect(bar.y1 - bar.width / 2).toBeGreaterThanOrEqual(-1e-9);
+          expect(bar.y2 + bar.width / 2).toBeLessThanOrEqual(height + 1e-9);
+        }
+      }
+    }
+  });
+
+  it('rests flat and rises with the sound', () => {
+    const heights = (level: number) =>
+      barShapes([level, level, level, level, level], 16, 84, 18, 1).map((bar) =>
+        bar.kind === 'line' ? bar.y2 - bar.y1 : 0,
+      );
+    expect(new Set(heights(0).map((h) => h.toFixed(3))).size).toBe(1);
+    heights(0.8).forEach((h, i) => expect(h).toBeGreaterThan(heights(0)[i] ?? 0));
+  });
+});
+
+describe('ringStyle', () => {
+  it('swaps the framed bars, which have no empty middle, for the sunburst', () => {
+    expect(ringStyle('framed')).toBe('sunburst');
+    expect(ringStyle('blob')).toBe('blob');
   });
 });

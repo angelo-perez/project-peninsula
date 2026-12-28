@@ -39,6 +39,12 @@ way: clicks pass straight through it to the apps underneath, and everything stay
   are open, and an accent colour taken from the cover, with
   the clock below. It works with anything that reports to Windows media controls: Spotify, browsers,
   media players.
+- **Three looks, three sizes.** On the Appearance page of the expanded panel, choose **Capsule** (the default), **Notch**,
+  joined to the top or bottom screen edge, or **Rounded**, a softer box; and **Small**, **Normal** or **Large**.
+- **Five pill layouts.** The same page sets how much the closed pill shows: **Full**, **Mini** (disc and visualizer),
+  **Circle** (the beat rings the disc), **Disc** alone, or **Wave** (a long row of bars). The small layouts show just
+  the time or the timer's ring and time when nothing plays, and widen for a moment to show the title of a new track, or
+  that a period ended.
 - **Never in the way.** The island is click-through. Left and right clicks always reach the app behind
   it, so it cannot cover a browser tab or a toolbar.
 - **Hides over fullscreen.** It tucks into the screen edge while a fullscreen app or game runs on its screen (written,

@@ -33,8 +33,8 @@ public partial class MainWindow : Window
     private readonly PeninsulaApp _core;
     private readonly IFullscreenMonitor _fullscreen;
     private IPointerGestureSource? _pointer;
-    private double _pillWidth, _pillHeight;     // the island as the page draws it (DIPs)
-    private double _windowWidth, _windowHeight; // the window: the largest pill seen so far, never shrinks
+    private double _pillWidth, _pillHeight;     // the island as the page draws it (page pixels: DIPs at normal size)
+    private double _windowWidth, _windowHeight; // the window, also in page pixels: the largest pill seen so far, never shrinks
     private bool _clickThrough = true; // starts click-through: only the expanded island takes real clicks
     private float[]? _latestBands;
     private int _spectrumPosting;
@@ -64,6 +64,7 @@ public partial class MainWindow : Window
             _core.Placement.RefreshMonitors();
         };
         _core.Placement.Changed += OnPlacementChanged;
+        _core.Appearance.Changed += OnAppearanceChanged;
         DpiChanged += (_, _) => Dispatcher.BeginInvoke(ApplyPlacement);
 
         SourceInitialized += OnSourceInitialized;
@@ -83,6 +84,7 @@ public partial class MainWindow : Window
             StopGlide();
             _outlines.Close();
             _core.Placement.Changed -= OnPlacementChanged;
+            _core.Appearance.Changed -= OnAppearanceChanged;
             _core.Clipboard.Changed -= OnClipboardChanged;
             _fullscreen.FullscreenChanged -= OnFullscreenChanged;
             _core.Media.Changed -= OnMediaChanged;
@@ -234,7 +236,7 @@ public partial class MainWindow : Window
             _dragMonitors = _core.Placement.Monitors;
         }
 
-        if (_outlines.Show(_dragMonitors, _dragAt, _pillWidth, _pillHeight))
+        if (_outlines.Show(_dragMonitors, _dragAt, _pillWidth * Zoom, _pillHeight * Zoom, _core.Appearance.Current))
         {
             NativeMethods.RaiseTopmost(hwnd); // the island stays above the outlines that just appeared
         }
@@ -276,7 +278,7 @@ public partial class MainWindow : Window
 
         var (width, height) = (rect.Right - rect.Left, rect.Bottom - rect.Top);
         var from = PlacementCalculator.OriginKeeping(pill, width, height, _core.Placement.Current);
-        var to = PlacementCalculator.WindowOrigin(monitor, width, height, _core.Placement.Current);
+        var to = SlotOrigin(monitor, width, height);
 
         // The page changes the side it draws the pill on while the window shifts the other way, so the pill stays put.
         PostPlacement();
@@ -338,8 +340,8 @@ public partial class MainWindow : Window
         var dpi = VisualTreeHelper.GetDpi(this);
         return PlacementCalculator.PillRect(
             new ScreenRect(rect.Left, rect.Top, rect.Right, rect.Bottom),
-            (int)Math.Round(_pillWidth * dpi.DpiScaleX),
-            (int)Math.Round(_pillHeight * dpi.DpiScaleY),
+            (int)Math.Round(_pillWidth * Zoom * dpi.DpiScaleX),
+            (int)Math.Round(_pillHeight * Zoom * dpi.DpiScaleY),
             _core.Placement.Current);
     }
 
@@ -465,12 +467,43 @@ public partial class MainWindow : Window
             }
         }
 
-        var (x, y) = PlacementCalculator.WindowOrigin(
-            monitor, rect.Right - rect.Left, rect.Bottom - rect.Top, _core.Placement.Current);
+        var (x, y) = SlotOrigin(monitor, rect.Right - rect.Left, rect.Bottom - rect.Top);
         if (x != rect.Left || y != rect.Top)
         {
             NativeMethods.MoveWindow(hwnd, x, y);
         }
+    }
+
+    /// <summary>Where a window of this size goes in the current slot: a notch touches the screen edge.</summary>
+    private (int X, int Y) SlotOrigin(MonitorInfo monitor, int width, int height) =>
+        PlacementCalculator.WindowOrigin(
+            monitor, width, height, _core.Placement.Current, _core.Appearance.Current.JoinsEdge());
+
+    /// <summary>How much the chosen size enlarges the page: page pixels times this are DIPs.</summary>
+    private double Zoom => _core.Appearance.Current.Scale();
+
+    /// <summary>The look or size changed (raised on any thread): the page draws the look, the window follows both.</summary>
+    private void OnAppearanceChanged(object? sender, EventArgs e) =>
+        Dispatcher.InvokeAsync(() =>
+        {
+            WebView.ZoomFactor = Zoom;
+            SizeWindow();
+            ApplyPlacement();
+        });
+
+    /// <summary>
+    /// The window at the chosen size. Rounded up, so that the zoomed page is never a fraction of a pixel smaller than the
+    /// island it draws.
+    /// </summary>
+    private void SizeWindow()
+    {
+        if (_windowWidth <= 0)
+        {
+            return; // the page has not said how big it is yet
+        }
+
+        Width = Math.Ceiling(_windowWidth * Zoom);
+        Height = Math.Ceiling(_windowHeight * Zoom);
     }
 
     /// <summary>The slot or the screens changed (raised on any thread): move, tell the page, and look at fullscreen again.</summary>
@@ -492,7 +525,7 @@ public partial class MainWindow : Window
             throw new ArgumentException("island.setSize requires { width, height }.");
         }
 
-        _pillWidth = Math.Clamp(size.GetProperty("width").GetDouble(), 64, 900);
+        _pillWidth = Math.Clamp(size.GetProperty("width").GetDouble(), 24, 900); // the circle and disc pills are 38 wide
         _pillHeight = Math.Clamp(size.GetProperty("height").GetDouble(), 4, 700);
 
         // The window only ever grows. Resizing a transparent window while the page animates makes the
@@ -501,8 +534,7 @@ public partial class MainWindow : Window
         {
             _windowWidth = Math.Max(_windowWidth, _pillWidth);
             _windowHeight = Math.Max(_windowHeight, _pillHeight);
-            Width = _windowWidth;
-            Height = _windowHeight;
+            SizeWindow();
         }
 
         ApplyPlacement();
@@ -531,6 +563,7 @@ public partial class MainWindow : Window
         await WebView.EnsureCoreWebView2Async(environment);
 
         WebView.DefaultBackgroundColor = System.Drawing.Color.Transparent;
+        WebView.ZoomFactor = Zoom; // the saved size
 
         var settings = WebView.CoreWebView2.Settings;
         settings.AreDefaultContextMenusEnabled = false;

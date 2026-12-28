@@ -201,9 +201,15 @@ export type PaintContext = Pick<
   | 'globalAlpha'
 >;
 
-/** Paints `shapes` in `color`, after clearing the 30x30 square. */
-export function paintShapes(ctx: PaintContext, shapes: readonly Shape[], color: string): void {
-  ctx.clearRect(0, 0, VISUALIZER_SIZE, VISUALIZER_SIZE);
+/** Paints `shapes` in `color`, after clearing the box (by default the 30x30 square of the looks). */
+export function paintShapes(
+  ctx: PaintContext,
+  shapes: readonly Shape[],
+  color: string,
+  width = VISUALIZER_SIZE,
+  height = VISUALIZER_SIZE,
+): void {
+  ctx.clearRect(0, 0, width, height);
   ctx.strokeStyle = color;
   ctx.fillStyle = color;
   ctx.lineCap = 'round';
@@ -245,6 +251,30 @@ export function paintShapes(ctx: PaintContext, shapes: readonly Shape[], color: 
     }
   }
   ctx.globalAlpha = 1;
+}
+
+/** The ring around the disc (Circle layout) needs an empty middle, which the framed bars do not have. */
+export function ringStyle(style: VisualizerStyle): VisualizerStyle {
+  return style === 'framed' ? 'sunburst' : style;
+}
+
+/**
+ * Plain bars for the Wave layout, in a box of `width` by `height` CSS pixels. Bass in the middle, treble
+ * toward the edges, like the framed look. There are more bars than bands, so each gets its own slow ripple, which
+ * scales with the level and therefore keeps silence flat.
+ */
+export function barShapes(levels: readonly number[], count: number, width: number, height: number, t = 0): Shape[] {
+  const pitch = width / count;
+  const thickness = Math.min(3, pitch * 0.55);
+  const rest = thickness + 0.6;
+  return Array.from({ length: count }, (_, i): Shape => {
+    const fromMiddle = count > 1 ? Math.abs((i / (count - 1)) * 2 - 1) : 0;
+    const ripple = 0.8 + 0.2 * Math.sin(i * 2.3 + t * 5);
+    const h = rest + softLevel(levels, fromMiddle * 180) * ripple * (height - rest);
+    const x = pitch * (i + 0.5);
+    const half = (h - thickness) / 2;
+    return { kind: 'line', x1: x, y1: height / 2 - half, x2: x, y2: height / 2 + half, width: thickness, alpha: 1 };
+  });
 }
 
 /** Draws one frame of a look. */
@@ -300,32 +330,52 @@ export const STILL_LEVELS: readonly number[] = [0.5, 0.5, 0.5, 0.5, 0.5];
 export const FLAT_LEVELS: readonly number[] = [0, 0, 0, 0, 0];
 
 /**
- * A canvas for one look: sized for the screen's pixel density and drawn in the 30x30 space whatever its CSS size.
- * Call `draw` for each frame.
+ * A canvas of `cssWidth` by `cssHeight` whose shapes are given in a `width` by `height` space, sized for the
+ * screen's pixel density.
  */
-export function createVisualizerCanvas(cssSize: number = VISUALIZER_SIZE): {
-  canvas: HTMLCanvasElement;
-  draw(style: VisualizerStyle, levels: readonly number[], t: number, color: string): void;
-} {
+function createShapeCanvas(
+  cssWidth: number,
+  cssHeight: number,
+  width: number,
+  height: number,
+): { canvas: HTMLCanvasElement; paint(shapes: readonly Shape[], color: string): void } {
   const canvas = document.createElement('canvas');
-  canvas.style.width = `${cssSize}px`;
-  canvas.style.height = `${cssSize}px`;
+  canvas.style.width = `${cssWidth}px`;
+  canvas.style.height = `${cssHeight}px`;
   canvas.setAttribute('aria-hidden', 'true');
   let ratio = 0;
   return {
     canvas,
-    draw(style, levels, t, color) {
+    paint(shapes, color) {
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
       const dpr = window.devicePixelRatio || 1;
       if (dpr !== ratio) {
         ratio = dpr;
-        canvas.width = Math.round(cssSize * dpr);
-        canvas.height = Math.round(cssSize * dpr);
+        canvas.width = Math.round(cssWidth * dpr);
+        canvas.height = Math.round(cssHeight * dpr);
       }
-      const scale = (cssSize * dpr) / VISUALIZER_SIZE;
-      ctx.setTransform(scale, 0, 0, scale, 0, 0);
-      drawVisualizer(ctx, style, levels, t, color);
+      ctx.setTransform((cssWidth * dpr) / width, 0, 0, (cssHeight * dpr) / height, 0, 0);
+      paintShapes(ctx, shapes, color, width, height);
     },
   };
+}
+
+/** A canvas for one look, drawn in the 30x30 space whatever its CSS size. Call `draw` for each frame. */
+export function createVisualizerCanvas(cssSize: number = VISUALIZER_SIZE): {
+  canvas: HTMLCanvasElement;
+  draw(style: VisualizerStyle, levels: readonly number[], t: number, color: string): void;
+} {
+  const { canvas, paint } = createShapeCanvas(cssSize, cssSize, VISUALIZER_SIZE, VISUALIZER_SIZE);
+  return { canvas, draw: (style, levels, t, color) => paint(visualizerShapes(style, levels, t), color) };
+}
+
+/** A canvas for the plain bars, with the same `draw` as a look's; the chosen style does not change them. */
+export function createBarsCanvas(
+  count: number,
+  width: number,
+  height: number,
+): ReturnType<typeof createVisualizerCanvas> {
+  const { canvas, paint } = createShapeCanvas(width, height, width, height);
+  return { canvas, draw: (_style, levels, t, color) => paint(barShapes(levels, count, width, height, t), color) };
 }
